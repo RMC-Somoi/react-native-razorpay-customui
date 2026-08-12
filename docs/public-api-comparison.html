@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Razorpay Custom UI for React Native — API and Architecture Review</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --paper: #10100f;
+        --panel: #181816;
+        --panel-2: #20201d;
+        --ink: #f4f1e8;
+        --muted: #aaa69b;
+        --line: #363630;
+        --amber: #f2b84b;
+        --amber-soft: rgba(242, 184, 75, 0.12);
+        --green: #7dce9b;
+        --red: #ff877d;
+        --blue: #84b9ff;
+        --radius: 16px;
+      }
+
+      * { box-sizing: border-box; }
+
+      html { scroll-behavior: smooth; }
+
+      body {
+        margin: 0;
+        background:
+          radial-gradient(circle at 88% 3%, rgba(242, 184, 75, 0.08), transparent 26rem),
+          var(--paper);
+        color: var(--ink);
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        line-height: 1.65;
+      }
+
+      main { width: min(1120px, calc(100% - 40px)); margin: 0 auto; padding: 52px 0 90px; }
+
+      header { border-bottom: 1px solid var(--line); padding-bottom: 44px; }
+
+      .eyebrow {
+        color: var(--amber);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      h1, h2, h3 { line-height: 1.15; letter-spacing: -0.035em; }
+      h1 { max-width: 900px; margin: 14px 0 18px; font-size: clamp(40px, 7vw, 76px); }
+      h2 { margin: 72px 0 22px; font-size: clamp(29px, 4vw, 42px); }
+      h3 { margin: 0 0 10px; font-size: 21px; }
+      p { margin: 0 0 18px; }
+      .lede { max-width: 800px; color: var(--muted); font-size: 20px; }
+
+      .meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+      .pill {
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        color: var(--muted);
+        font-size: 13px;
+        padding: 6px 11px;
+      }
+      .pill.warning { border-color: rgba(242,184,75,.45); color: var(--amber); background: var(--amber-soft); }
+
+      .verdict {
+        display: grid;
+        grid-template-columns: 1.2fr 0.8fr;
+        gap: 1px;
+        margin-top: 32px;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--line);
+      }
+      .verdict > div { background: var(--panel); padding: 26px; }
+      .verdict strong { display: block; margin-bottom: 7px; font-size: 20px; }
+      .good { color: var(--green); }
+      .caution { color: var(--amber); }
+
+      .callout {
+        margin: 26px 0;
+        padding: 20px 22px;
+        border: 1px solid rgba(242,184,75,.4);
+        border-left: 4px solid var(--amber);
+        border-radius: 10px;
+        background: var(--amber-soft);
+      }
+      .callout strong { color: var(--amber); }
+
+      .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+      .card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 24px; }
+      .card p:last-child { margin-bottom: 0; }
+      .card .number { color: var(--amber); font: 700 13px ui-monospace, monospace; }
+
+      .flow {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr auto 1fr;
+        align-items: stretch;
+        gap: 12px;
+        margin: 26px 0;
+      }
+      .flow .node { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 18px; }
+      .flow .arrow { align-self: center; color: var(--amber); font-size: 24px; }
+      .node small { display: block; margin-bottom: 5px; color: var(--muted); }
+
+      .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
+      table { width: 100%; border-collapse: collapse; min-width: 780px; background: var(--panel); }
+      th, td { padding: 15px 17px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+      th { color: var(--muted); background: var(--panel-2); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+      tr:last-child td { border-bottom: 0; }
+      td code { white-space: nowrap; }
+
+      code, pre { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; }
+      code { color: #f8cf7c; font-size: .9em; }
+      pre {
+        overflow-x: auto;
+        margin: 18px 0;
+        padding: 20px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #0b0b0a;
+        color: #e8e5dc;
+        font-size: 13px;
+        line-height: 1.6;
+      }
+      .comment { color: #77746c; }
+
+      ul { margin: 12px 0 18px; padding-left: 20px; }
+      li { margin: 7px 0; }
+      .muted { color: var(--muted); }
+      .yes { color: var(--green); font-weight: 700; }
+      .no { color: var(--red); font-weight: 700; }
+      .planned { color: var(--amber); font-weight: 700; }
+
+      footer { margin-top: 76px; padding-top: 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+
+      @media (max-width: 760px) {
+        main { width: min(100% - 24px, 1120px); padding-top: 30px; }
+        .verdict, .grid { grid-template-columns: 1fr; }
+        .flow { grid-template-columns: 1fr; }
+        .flow .arrow { transform: rotate(90deg); justify-self: center; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="eyebrow">Engineering review · 12 August 2026</div>
+        <h1>A smaller API with a much larger runway.</h1>
+        <p class="lede">
+          A source-level comparison of Razorpay’s legacy <code>react-native-customui@2.2.9</code>
+          and the new New Architecture foundation, <code>react-native-razorpay-customui</code>.
+        </p>
+        <div class="meta">
+          <span class="pill">React Native 0.86 example</span>
+          <span class="pill">Codegen TurboModule</span>
+          <span class="pill">Android SDK 3.10.15</span>
+          <span class="pill">iOS CocoaPod 2.1.5</span>
+          <span class="pill warning">Foundation stage—not production ready</span>
+        </div>
+
+        <div class="verdict">
+          <div>
+            <strong class="good">Better architecture and contract</strong>
+            Typed capability namespaces, a generated native interface, deterministic Promise semantics,
+            pinned dependencies, cross-platform normalization, tests, CI, and an explicit growth model.
+          </div>
+          <div>
+            <strong class="caution">Less functionality today</strong>
+            Only SDK version reporting is implemented. The four useful v1 operations still reject with
+            <code>E_NOT_IMPLEMENTED</code> until their native adapter issues are completed.
+          </div>
+        </div>
+      </header>
+
+      <section>
+        <h2>1. The public API is different by design</h2>
+        <p>
+          The old package presents one process-global class with a flat collection of static methods.
+          The new package creates a configured client and groups behavior by capability. The difference
+          is not cosmetic: it removes hidden initialization state and establishes where future APIs belong.
+        </p>
+
+        <div class="grid">
+          <article class="card">
+            <div class="number">LEGACY</div>
+            <h3>Global, flat, callback/event driven</h3>
+            <pre>await Razorpay.initRazorpay(keyId); <span class="comment">// never settles</span>
+const methods = await Razorpay.getPaymentMethods();
+const apps = await Razorpay.getAppsWhichSupportUPI();
+const result = await Razorpay.open(options);</pre>
+            <p class="muted">A module-level <code>isRzpInitialized</code> flag controls unrelated operations.</p>
+          </article>
+          <article class="card">
+            <div class="number">NEW</div>
+            <h3>Configured, namespaced, Promise based</h3>
+            <pre>const razorpay = createRazorpayCustomUI({ keyId });
+
+const methods = await razorpay.paymentMethods.get();
+const apps = await razorpay.upi.getApps();
+const result = await razorpay.payments.submit(request);</pre>
+            <p class="muted">Configuration is explicit and sent with each operation—there is no public init phase.</p>
+          </article>
+        </div>
+
+        <h3 style="margin-top: 34px">Migration map</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Legacy API</th><th>New API</th><th>Current state</th><th>Design change</th></tr></thead>
+            <tbody>
+              <tr><td><code>initRazorpay(key)</code></td><td><code>createRazorpayCustomUI({ keyId })</code></td><td><span class="yes">Available</span></td><td>Synchronous configuration; no hanging initialization Promise.</td></tr>
+              <tr><td><code>getPaymentMethods()</code></td><td><code>paymentMethods.get(options?)</code></td><td><span class="planned">Native pending</span></td><td>Typed options, normalized result, raw forward-compatible fields.</td></tr>
+              <tr><td><code>getAppsWhichSupportUPI()</code></td><td><code>upi.getApps(options?)</code></td><td><span class="planned">Native pending</span></td><td>One Android/iOS app shape; recurring discovery can be additive.</td></tr>
+              <tr><td><code>getCardsNetwork()</code> + <code>isValidCardNumber()</code></td><td><code>cards.validate(number)</code></td><td><span class="planned">Native pending</span></td><td>One semantic result can contain validity, network, and expected length.</td></tr>
+              <tr><td><code>open(options)</code></td><td><code>payments.submit(request)</code></td><td><span class="planned">Native pending</span></td><td>Names the Custom UI action accurately and normalizes success/errors.</td></tr>
+              <tr><td><code>getRecommendedInstruments()</code></td><td><code>recommendations.get(...)</code></td><td><span class="planned">Roadmap</span></td><td>Additive capability namespace.</td></tr>
+              <tr><td><code>getSubscriptionAmount()</code></td><td><code>subscriptions.getAmount(...)</code></td><td><span class="planned">Roadmap</span></td><td>Additive capability namespace.</td></tr>
+              <tr><td>Logo URL helpers</td><td><code>banks</code> / <code>wallets</code> capabilities</td><td><span class="planned">Roadmap</span></td><td>Assets no longer mixed into a flat payment class.</td></tr>
+              <tr><td><code>isValidVpa()</code></td><td><code>upi.validateVpa(...)</code></td><td><span class="planned">Roadmap</span></td><td>Lives with the UPI domain.</td></tr>
+              <tr><td><code>calculateEmi()</code></td><td>Pure TypeScript utility, if retained</td><td><span class="planned">Decision pending</span></td><td>Does not need a native payment module.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2>2. The native seam stays small while the product surface grows</h2>
+        <p>
+          The old bridge adds a Java/Objective-C bridge method and one or more global event names for every
+          feature. The new Codegen contract has one transport operation:
+        </p>
+        <pre>invoke(operation: string, payloadJson: string): Promise&lt;string&gt;</pre>
+        <div class="flow">
+          <div class="node"><small>Public contract</small><strong>Typed capability method</strong><br /><code>cards.validate()</code></div>
+          <div class="arrow">→</div>
+          <div class="node"><small>Stable transport</small><strong>Versioned operation</strong><br /><code>cards.validate.v1</code></div>
+          <div class="arrow">→</div>
+          <div class="node"><small>Platform adapter</small><strong>Native Razorpay SDK</strong><br />Kotlin / Objective-C++</div>
+        </div>
+        <p>
+          Adding <code>subscriptions.getAmount.v1</code> or <code>upiTurbo.accounts.getLinked.v1</code>
+          does not require changing the Codegen interface. If operation semantics must change, a v2 operation
+          can coexist with v1. This protects the native ABI seam while allowing TypeScript types to become richer.
+        </p>
+        <div class="callout">
+          <strong>Why JSON here is deliberate:</strong> Razorpay’s native APIs expose evolving, method-specific
+          dictionaries. Keeping JSON at one audited transport boundary avoids Codegen’s unsafe object types while
+          preserving strict TypeScript types and validation for consumers.
+        </div>
+      </section>
+
+      <section>
+        <h2>3. What is concretely better than the legacy official Custom UI wrapper?</h2>
+        <div class="grid">
+          <article class="card"><div class="number">01</div><h3>No hanging initialization contract</h3><p>The legacy <code>initRazorpay</code> constructs a Promise but never calls <code>resolve</code> or <code>reject</code>. The new factory validates the Key ID synchronously and has no asynchronous init ritual.</p></article>
+          <article class="card"><div class="number">02</div><h3>No global event fan-out</h3><p>The old API resolves Promises through a shared <code>NativeEventEmitter</code> and then calls <code>removeAllListeners</code>. One operation can remove listeners belonging to another. New operations map one native invocation to one Promise.</p></article>
+          <article class="card"><div class="number">03</div><h3>No silent exception swallowing</h3><p>The Android wrapper contains empty <code>catch (Exception e) {}</code> paths. They can leave JavaScript waiting forever. The new contract defines stable rejection codes and requires every path to settle exactly once.</p></article>
+          <article class="card"><div class="number">04</div><h3>No payment payload logging</h3><p>The legacy JavaScript prints the entire options payload before payment. That can expose contact and payment fields. The new project forbids logging PAN, CVV, VPA, OTP, contact data, signatures, or raw payloads.</p></article>
+          <article class="card"><div class="number">05</div><h3>No caller-object mutation</h3><p>Legacy <code>open</code> mutates the merchant’s options object by adding <code>FRAMEWORK</code>. The new serializer creates a fresh native payload and gives typed fields precedence over passthrough options.</p></article>
+          <article class="card"><div class="number">06</div><h3>Cross-platform normalization</h3><p>The old package emits different iOS and Android UPI shapes; iOS can nest an app record under <code>appName</code>. The new contract owns one normalized <code>UpiApp</code> model and preserves unrecognized fields in <code>raw</code>.</p></article>
+          <article class="card"><div class="number">07</div><h3>New Architecture by construction</h3><p>The old module uses <code>ReactContextBaseJavaModule</code>, <code>RCT_EXPORT_METHOD</code>, and event emitters. The new package has a generated TurboModule interface and successfully compiles through React Native 0.86 Codegen.</p></article>
+          <article class="card"><div class="number">08</div><h3>Reproducible native inputs</h3><p>Native SDK versions are exact pins, the Bun lockfile is committed, and the build has frozen install support. SDK updates require a refreshed binary API inventory and device verification.</p></article>
+          <article class="card"><div class="number">09</div><h3>Lifecycle is an explicit invariant</h3><p>The roadmap requires one active payment, <code>E_BUSY</code> for concurrency, host checks, bridge invalidation handling, reference cleanup, and deterministic cancellation—not incidental emitter behavior.</p></article>
+          <article class="card"><div class="number">10</div><h3>Tests and release gates exist first</h3><p>Strict TypeScript, Vitest contract tests, lint, package build, Codegen, Android library build, full example APK, CI, security rules, and ordered implementation issues are present before payment code lands.</p></article>
+        </div>
+      </section>
+
+      <section>
+        <h2>4. What the new package does not improve yet</h2>
+        <div class="callout">
+          <strong>Do not ship it yet.</strong> A cleaner API cannot compensate for missing native adapters.
+          The package currently proves packaging, Codegen, typing, and Android compilation—not real payments.
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Capability</th><th>Legacy wrapper</th><th>New package today</th><th>Required proof</th></tr></thead>
+            <tbody>
+              <tr><td>SDK versions</td><td>Not exposed</td><td><span class="yes">Implemented</span></td><td>Already covered by generated module build.</td></tr>
+              <tr><td>Payment methods</td><td><span class="yes">Implemented, fragile</span></td><td><span class="no">E_NOT_IMPLEMENTED</span></td><td>Android/iOS adapter and fixture tests.</td></tr>
+              <tr><td>UPI app discovery</td><td><span class="yes">Implemented, divergent shape</span></td><td><span class="no">E_NOT_IMPLEMENTED</span></td><td>Real-device app/scheme matrix and normalized fixtures.</td></tr>
+              <tr><td>Card validation</td><td><span class="yes">Implemented as separate methods</span></td><td><span class="no">E_NOT_IMPLEMENTED</span></td><td>Native adapter tests on both platforms.</td></tr>
+              <tr><td>Payment execution</td><td><span class="yes">Implemented with lifecycle defects</span></td><td><span class="no">E_NOT_IMPLEMENTED</span></td><td>Test-mode device payments, cancellation, errors, teardown.</td></tr>
+              <tr><td>Recommendations, subscriptions, logos, VPA</td><td><span class="yes">Partially exposed</span></td><td><span class="planned">Roadmap</span></td><td>Capability-by-capability vertical slices.</td></tr>
+              <tr><td>Native OTP and UPI Turbo</td><td><span class="no">Not comprehensively exposed</span></td><td><span class="planned">Roadmap</span></td><td>State-machine design, security review, device testing.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2>5. Native modules are still required</h2>
+        <p>
+          The public API can—and should—be TypeScript. The payment implementation cannot be TypeScript-only.
+          Razorpay’s native binaries own capabilities that JavaScript cannot faithfully reproduce:
+        </p>
+        <ul>
+          <li>UPI application discovery, package visibility, URL schemes, intent launch, and return handling.</li>
+          <li>Android Activity and iOS ViewController/WebView lifecycle.</li>
+          <li>3DS/bank authorization, native OTP assistance, deep links, and cancellation callbacks.</li>
+          <li>Razorpay’s payment protocol, telemetry, security controls, compatibility behavior, and SDK updates.</li>
+          <li>UPI Turbo plugins, account binding, balances, PIN operations, TPV, and mandates.</li>
+        </ul>
+        <p>
+          Rewriting those pieces in TypeScript would not remove native code; it would recreate a payment SDK across
+          two platforms, increase compliance and security risk, and continuously chase bank/UPI behavior. The viable
+          architecture is a small, stable React Native native module around the latest official platform SDKs.
+        </p>
+      </section>
+
+      <section>
+        <h2>6. Compared with <code>react-native-razorpay</code></h2>
+        <p>
+          Razorpay’s maintained standard React Native package solves a different problem: it opens hosted Standard
+          Checkout. It is the better choice when a merchant accepts Razorpay’s checkout UI. It cannot replace a
+          Custom UI bridge when the merchant must render payment instruments and forms in React Native.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Package</th><th>UI owner</th><th>Best use</th><th>Trade-off</th></tr></thead>
+            <tbody>
+              <tr><td><code>react-native-razorpay</code></td><td>Razorpay hosted Checkout</td><td>Fastest maintained integration</td><td>Merchant does not own the full payment UI.</td></tr>
+              <tr><td><code>react-native-customui</code></td><td>Merchant</td><td>Legacy Custom UI integration</td><td>Old bridge, global state/events, incomplete native coverage.</td></tr>
+              <tr><td><code>react-native-razorpay-customui</code></td><td>Merchant</td><td>Future New Architecture Custom UI integration</td><td>Foundation is sound; native feature work is not complete.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2>7. Bottom line</h2>
+        <p>
+          The new package is better because it replaces accidental behavior with explicit contracts: configured
+          clients instead of global initialization, capability namespaces instead of a flat class, direct Promises
+          instead of global events, versioned transport operations, generated native bindings, normalized payloads,
+          pinned dependencies, lifecycle rules, security rules, and release gates.
+        </p>
+        <p>
+          Its advantage is currently <em>architectural</em>, not operational. It becomes a true replacement only
+          after the Android and iOS adapters complete discovery, validation, payment execution, cancellation, error,
+          teardown, and physical-device test matrices. Until then, it should remain unpublished or explicitly marked
+          as pre-release.
+        </p>
+      </section>
+
+      <footer>
+        Prepared from local source and binary interface inspection of <code>react-native-customui@2.2.9</code>,
+        Android <code>customui-core:3.10.15</code>, iOS Razorpay Custom UI 2.1.5/2.2.0 interfaces, the maintained
+        standard React Native wrapper, and the current New Architecture repository. This is an engineering design
+        review, not a PCI compliance assessment.
+      </footer>
+    </main>
+  </body>
+</html>

@@ -1,5 +1,5 @@
 buildscript {
-  ext.RazorpayCustomui = [
+  ext.RazorpayCustomUI = [
     kotlinVersion: "2.0.21",
     minSdkVersion: 24,
     compileSdkVersion: 36
@@ -10,7 +10,7 @@ buildscript {
       return rootProject.ext.get(prop)
     }
 
-    return RazorpayCustomui[prop]
+    return RazorpayCustomUI[prop]
   }
 
   repositories {
@@ -48,4 +48,9 @@ android {
 
 dependencies {
   implementation "com.facebook.react:react-android"
+  implementation "com.razorpay:customui-core:3.10.15"
+
+  testImplementation "junit:junit:4.13.2"
+  testImplementation "org.json:json:20240303"
+  testImplementation "org.mockito:mockito-core:5.14.2"
 }

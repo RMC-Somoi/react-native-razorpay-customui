@@ -1,0 +1,129 @@
+package com.razorpaycustomui.dispatch
+
+import com.razorpaycustomui.lifecycle.RazorpaySdkOwner
+import com.razorpaycustomui.lifecycle.NativeError
+import com.razorpaycustomui.lifecycle.SettlementTarget
+import com.razorpaycustomui.sdk.RazorpaySdkFactory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class OperationDispatcherTest {
+  @Test
+  fun `dispatches an exact operation with an object payload`() {
+    val target = RecordingTarget()
+    val dispatcher = OperationDispatcher(
+      mapOf("sdk.getVersions.v1" to OperationHandler { payload, settlement ->
+        assertEquals(0, payload.length())
+        settlement.resolve("{\"android\":\"3.10.15\",\"ios\":null}")
+      }),
+    )
+
+    dispatcher.dispatch("sdk.getVersions.v1", "{}", target)
+
+    assertEquals("{\"android\":\"3.10.15\",\"ios\":null}", target.value)
+    assertNull(target.error)
+  }
+
+  @Test
+  fun `rejects unknown operations with a stable error`() {
+    val target = RecordingTarget()
+
+    OperationDispatcher(emptyMap()).dispatch("unknown.v1", "{}", target)
+
+    assertEquals("E_NOT_IMPLEMENTED", target.error?.code)
+    assertEquals(1, target.settlementCount)
+  }
+
+  @Test
+  fun `rejects malformed non-object and trailing payloads`() {
+    listOf(
+      "{",
+      "[]",
+      "{} trailing",
+      "{'singleQuotes':true}",
+      "{unquoted:true}",
+      "{\"trailingComma\":true,}",
+      "{\"leadingZero\":01}",
+      "{\"missingFraction\":1.}",
+    ).forEach { payload ->
+      val target = RecordingTarget()
+      val dispatcher = OperationDispatcher(
+        mapOf("operation.v1" to OperationHandler { _, settlement -> settlement.resolve("{}") }),
+      )
+
+      dispatcher.dispatch("operation.v1", payload, target)
+
+      assertEquals(payload, "E_INVALID_ARGUMENT", target.error?.code)
+      assertEquals(payload, 1, target.settlementCount)
+    }
+  }
+
+  @Test
+  fun `settles only once when an adapter calls back more than once`() {
+    val target = RecordingTarget()
+    val dispatcher = OperationDispatcher(
+      mapOf("operation.v1" to OperationHandler { _, settlement ->
+        settlement.resolve("{\"first\":true}")
+        settlement.reject(NativeError("E_SDK", "late callback"))
+      }),
+    )
+
+    dispatcher.dispatch("operation.v1", "{}", target)
+
+    assertEquals("{\"first\":true}", target.value)
+    assertNull(target.error)
+    assertEquals(1, target.settlementCount)
+  }
+
+  @Test
+  fun `maps a missing host failure to a Promise rejection`() {
+    val target = RecordingTarget()
+    val owner = RazorpaySdkOwner(
+      currentActivity = { null },
+      sdkFactory = RazorpaySdkFactory { _, _ -> error("must not create") },
+    )
+    val dispatcher = OperationDispatcher(
+      mapOf("interactive.v1" to OperationHandler { _, settlement ->
+        owner.acquire("rzp_test_key")
+        settlement.resolve("{}")
+      }),
+    )
+
+    dispatcher.dispatch("interactive.v1", "{}", target)
+
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertEquals(1, target.settlementCount)
+  }
+
+  @Test
+  fun `redacts synchronous handler failures`() {
+    val target = RecordingTarget()
+    val dispatcher = OperationDispatcher(
+      mapOf("operation.v1" to OperationHandler { _, _ ->
+        error("card=4111111111111111")
+      }),
+    )
+
+    dispatcher.dispatch("operation.v1", "{}", target)
+
+    assertEquals("E_SDK", target.error?.code)
+    assertEquals("The Android SDK operation failed.", target.error?.message)
+  }
+}
+
+internal class RecordingTarget : SettlementTarget {
+  var value: String? = null
+  var error: NativeError? = null
+  var settlementCount = 0
+
+  override fun resolve(value: String) {
+    this.value = value
+    settlementCount += 1
+  }
+
+  override fun reject(error: NativeError) {
+    this.error = error
+    settlementCount += 1
+  }
+}

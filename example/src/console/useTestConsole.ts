@@ -2,12 +2,12 @@ import { useRef, useState } from 'react';
 import {
   createRazorpayCustomUI,
   RazorpayCustomUIError,
-} from 'react-native-razorpay-customui';
+} from '@sadbytes/react-native-razorpay-customui';
 import type {
   PaymentMethods,
   PaymentSuccess,
   UpiApp,
-} from 'react-native-razorpay-customui';
+} from '@sadbytes/react-native-razorpay-customui';
 
 const TEST_CARD = {
   cvv: '123',

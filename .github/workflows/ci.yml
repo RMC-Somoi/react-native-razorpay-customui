@@ -105,13 +105,13 @@ jobs:
 
       - name: Test native Android module
         run: |
-          ./example/android/gradlew -p example/android :react-native-razorpay-customui:test
+          ./example/android/gradlew -p example/android :sadbytes_react-native-razorpay-customui:test
 
       - name: Build Android library and example
         env:
           JAVA_OPTS: "-XX:MaxHeapSize=6g"
         run: |
-          ./example/android/gradlew -p example/android :react-native-razorpay-customui:assembleRelease
+          ./example/android/gradlew -p example/android :sadbytes_react-native-razorpay-customui:assembleRelease
           bun run turbo run build:android --cache-dir="${{ env.TURBO_CACHE_DIR }}"
 
   build-ios:

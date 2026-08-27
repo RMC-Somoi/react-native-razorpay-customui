@@ -2,12 +2,12 @@
   "compilerOptions": {
     "rootDir": ".",
     "paths": {
-      "react-native-razorpay-customui": ["./src/index"]
+      "@sadbytes/react-native-razorpay-customui": ["./src/index"]
     },
     "allowUnreachableCode": false,
     "allowUnusedLabels": false,
     "customConditions": [
-      "react-native-razorpay-customui-source",
+      "sadbytes-react-native-razorpay-customui-source",
       "react-native-strict-api"
     ],
     "esModuleInterop": true,

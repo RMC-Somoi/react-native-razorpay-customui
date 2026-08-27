@@ -13,7 +13,7 @@ device matrix, the deferred iOS checklist, and issue 009 pass.
 
 Do not open a public issue for a suspected vulnerability. Email
 `iamantarip@gmail.com` with the subject
-`react-native-razorpay-customui security report`.
+`@sadbytes/react-native-razorpay-customui security report`.
 
 Include:
 

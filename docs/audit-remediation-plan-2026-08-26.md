@@ -532,8 +532,8 @@ bun run typecheck
 bun run test:ci
 bun run build
 ./example/android/gradlew -p example/android \
-  :react-native-razorpay-customui:test \
-  :react-native-razorpay-customui:assembleRelease \
+  :sadbytes_react-native-razorpay-customui:test \
+  :sadbytes_react-native-razorpay-customui:assembleRelease \
   :app:assembleDebug
 bun pm pack --dry-run --ignore-scripts
 bun audit # expected to report only the two documented Metro/image-size advisories

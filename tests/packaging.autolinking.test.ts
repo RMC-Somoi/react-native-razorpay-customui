@@ -21,10 +21,14 @@ const require = createRequire(import.meta.url);
 const packageRoot = path.resolve(__dirname, '..');
 const packageJsonPath = path.join(packageRoot, 'package.json');
 const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {
+  description: string;
   devDependencies?: Record<string, string>;
   files?: string[];
   name: string;
   peerDependencies?: Record<string, string>;
+  publishConfig?: {
+    access?: string;
+  };
   version: string;
 };
 const examplePackageJson = JSON.parse(
@@ -72,6 +76,17 @@ function copyPackedFilesInto(
 }
 
 describe('published package autolinking', () => {
+  test('identifies the public package as an unofficial Sadbytes release', () => {
+    expect(packageJson.name).toBe('@sadbytes/react-native-razorpay-customui');
+    expect(packageJson.description).toMatch(/^Unofficial /);
+    expect(packageJson.publishConfig?.access).toBe('public');
+
+    const readme = readFileSync(path.join(packageRoot, 'README.md'), 'utf8');
+    expect(readme).toContain(
+      'It is not affiliated\n> with, endorsed by, or maintained by Razorpay.'
+    );
+  });
+
   test('uses one React Native compatibility range', () => {
     expect(packageJson.devDependencies?.['react-native']).toBe('>=0.79.0');
     expect(packageJson.peerDependencies?.['react-native']).toBe('>=0.79.0');
@@ -84,11 +99,12 @@ describe('published package autolinking', () => {
     const packedFiles = getDryRunPackedFiles();
 
     expect(packedFiles).not.toContain('react-native.config.js');
+    expect(packedFiles).toContain('README.md');
     expect(packedFiles).toContain('RazorpayCustomUI.podspec');
     expect(packedFiles).toContain('android/build.gradle');
     expect(packedFiles).toContain('android/src/main/AndroidManifest.xml');
     expect(packedFiles).toContain(
-      'android/src/main/java/com/razorpaycustomui/RazorpayCustomUIPackage.kt'
+      'android/src/main/java/com/sadbytes/razorpaycustomui/RazorpayCustomUIPackage.kt'
     );
     expect(packedFiles.some((file) => file.startsWith('src/client/'))).toBe(
       true
@@ -100,7 +116,7 @@ describe('published package autolinking', () => {
       true
     );
     expect(packedFiles).not.toContain(
-      'android/src/test/java/com/razorpaycustomui/lifecycle/RazorpaySdkOwnerTest.kt'
+      'android/src/test/java/com/sadbytes/razorpaycustomui/lifecycle/RazorpaySdkOwnerTest.kt'
     );
     expect(packedFiles.some((file) => file.startsWith('ios/__tests__/'))).toBe(
       false
@@ -190,7 +206,7 @@ describe('published package autolinking', () => {
 
       expect(dependency.root).toBe(installedPackageRoot);
       expect(dependency.platforms.android?.packageImportPath).toBe(
-        'import com.razorpaycustomui.RazorpayCustomUIPackage;'
+        'import com.sadbytes.razorpaycustomui.RazorpayCustomUIPackage;'
       );
       expect(dependency.platforms.android?.packageInstance).toBe(
         'new RazorpayCustomUIPackage()'

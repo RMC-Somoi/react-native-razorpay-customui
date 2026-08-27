@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Rename the npm package from `react-native-razorpay-customui` to
+  `@sadbytes/react-native-razorpay-customui` and identify it as an unofficial,
+  independently maintained integration. Brand the example application IDs
+  under `com.sadbytes.razorpaycustomui.example`.
+- Move the Android library and Codegen package from `com.razorpaycustomui` to
+  `com.sadbytes.razorpaycustomui`.
 - Implement `sdk.getVersions()`, `paymentMethods.get()`, `upi.getApps()`, and
   `cards.validate()` on Android and iOS.
 - Return one flat cross-platform UPI app shape, including recurring-app

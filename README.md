@@ -1,6 +1,11 @@
-# react-native-razorpay-customui
+# @sadbytes/react-native-razorpay-customui
 
-New Architecture React Native bindings for Razorpay Custom UI on Android and iOS.
+Unofficial React Native bindings for Razorpay Custom UI on Android and iOS,
+maintained by Sadbytes.
+
+> [!IMPORTANT]
+> This is an independent, community-maintained package. It is not affiliated
+> with, endorsed by, or maintained by Razorpay.
 
 > [!WARNING]
 > This repository is still completing its ordered release-hardening work. Do
@@ -51,7 +56,7 @@ const path = require('path');
 
 module.exports = {
   dependencies: {
-    'react-native-razorpay-customui': {
+    '@sadbytes/react-native-razorpay-customui': {
       root: path.resolve(
         __dirname,
         '../path/to/react-native-razorpay-customui'
@@ -73,7 +78,7 @@ cd ../path/to/react-native-razorpay-customui
 bun link
 
 cd ../path/to/consumer-app
-bun link react-native-razorpay-customui
+bun link @sadbytes/react-native-razorpay-customui
 ```
 
 Run the New Architecture example application with:
@@ -86,7 +91,7 @@ bun run example ios
 ## Public API shape
 
 ```ts
-import { createRazorpayCustomUI } from 'react-native-razorpay-customui';
+import { createRazorpayCustomUI } from '@sadbytes/react-native-razorpay-customui';
 
 const razorpay = createRazorpayCustomUI({ keyId: 'rzp_test_...' });
 

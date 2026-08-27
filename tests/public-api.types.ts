@@ -1,7 +1,7 @@
 import {
   createRazorpayCustomUI,
   type RazorpayCustomUIClient,
-} from 'react-native-razorpay-customui';
+} from '@sadbytes/react-native-razorpay-customui';
 
 const cardPayment = {
   amount: 12500,

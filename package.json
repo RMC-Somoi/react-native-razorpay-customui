@@ -1,12 +1,12 @@
 {
-  "name": "react-native-razorpay-customui",
+  "name": "@sadbytes/react-native-razorpay-customui",
   "version": "0.1.0",
-  "description": "New Architecture React Native bindings for Razorpay Custom UI",
+  "description": "Unofficial React Native bindings for Razorpay Custom UI, maintained by Sadbytes",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
   "exports": {
     ".": {
-      "react-native-razorpay-customui-source": "./src/index.ts",
+      "sadbytes-react-native-razorpay-customui-source": "./src/index.ts",
       "types": "./lib/typescript/src/index.d.ts",
       "default": "./lib/module/index.js"
     },
@@ -36,7 +36,7 @@
     "!**/.*"
   ],
   "scripts": {
-    "example": "bun run --filter react-native-razorpay-customui-example",
+    "example": "bun run --filter @sadbytes/react-native-razorpay-customui-example",
     "clean": "del-cli android/build example/android/build example/android/app/build example/ios/build lib",
     "build": "bob build",
     "prepare": "bob build",
@@ -55,7 +55,9 @@
     "custom-ui",
     "turbo-module",
     "ios",
-    "android"
+    "android",
+    "sadbytes",
+    "unofficial"
   ],
   "repository": {
     "type": "git",
@@ -68,6 +70,7 @@
   },
   "homepage": "https://github.com/sadbytes/react-native-razorpay-customui#readme",
   "publishConfig": {
+    "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "devDependencies": {
@@ -125,7 +128,7 @@
     "type": "modules",
     "jsSrcsDir": "src",
     "android": {
-      "javaPackageName": "com.razorpaycustomui"
+      "javaPackageName": "com.sadbytes.razorpaycustomui"
     }
   },
   "prettier": {

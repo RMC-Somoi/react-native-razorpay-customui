@@ -32,7 +32,7 @@ apply plugin: "kotlin-android"
 apply plugin: "com.facebook.react"
 
 android {
-  namespace = "com.razorpaycustomui"
+  namespace = "com.sadbytes.razorpaycustomui"
 
   compileSdk = getExtOrDefault("compileSdkVersion")
 

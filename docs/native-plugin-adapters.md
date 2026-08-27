@@ -35,9 +35,9 @@ Android exposes a factory because each React Native bridge needs fresh adapter
 instances. Register it from `Application.onCreate`.
 
 ```kotlin
-import com.razorpaycustomui.host.NativeHostAdapters
-import com.razorpaycustomui.host.RazorpayCustomUIHostAdapterFactory
-import com.razorpaycustomui.host.RazorpayCustomUIHostRegistry
+import com.sadbytes.razorpaycustomui.host.NativeHostAdapters
+import com.sadbytes.razorpaycustomui.host.RazorpayCustomUIHostAdapterFactory
+import com.sadbytes.razorpaycustomui.host.RazorpayCustomUIHostRegistry
 
 override fun onCreate() {
   super.onCreate()

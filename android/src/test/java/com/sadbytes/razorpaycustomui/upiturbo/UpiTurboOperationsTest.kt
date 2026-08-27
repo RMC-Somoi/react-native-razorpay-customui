@@ -544,6 +544,145 @@ class UpiTurboOperationsTest {
     }
   }
 
+  @Test
+  fun `different key cannot access a Turbo session while same key callers share it`() {
+    val adapter = FakeUpiTurboAdapter()
+    val operations = UpiTurboOperations(
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+    operations.onHostResumed(mock(Activity::class.java))
+    val dispatcher = OperationDispatcher(operations.handlers())
+    dispatcher.dispatchWithKey(
+      UpiTurboOperations.OPERATION_INITIALIZE,
+      """{"sessionToken":"session_token"}""",
+      RecordingTarget(),
+      OWNER_KEY,
+    )
+    val callsAfterInitialize = adapter.callCount
+
+    listOf(
+      UpiTurboOperations.OPERATION_UPDATE_SESSION to """{"sessionToken":"other_token"}""",
+      UpiTurboOperations.OPERATION_ACCOUNTS to """{"action":"getLinked"}""",
+      UpiTurboOperations.OPERATION_BALANCE to """{"account":{"id":"acc_1"}}""",
+      UpiTurboOperations.OPERATION_PIN to """{"action":"setWithUi","account":{"id":"acc_1"}}""",
+      UpiTurboOperations.OPERATION_TPV to """{"action":"link","bankAccount":{"id":"bank_1"}}""",
+      UpiTurboOperations.OPERATION_MANDATES to """{"action":"list"}""",
+      UpiTurboOperations.OPERATION_PAYMENT_SUBMIT to """{"options":{}}""",
+      UpiTurboOperations.OPERATION_CLEAR to "{}",
+      UpiTurboOperations.OPERATION_DESTROY to "{}",
+    ).forEach { (operation, payload) ->
+      val target = RecordingTarget()
+      dispatcher.dispatchWithKey(operation, payload, target, OTHER_KEY)
+
+      assertForeignKeyRejected(target)
+      assertEquals(operation, callsAfterInitialize, adapter.callCount)
+      assertEquals(operation, 0, adapter.clearCount)
+      assertEquals(operation, 0, adapter.destroyCount)
+    }
+
+    val sameKeyAccounts = RecordingTarget()
+    dispatcher.dispatchWithKey(
+      UpiTurboOperations.OPERATION_ACCOUNTS,
+      """{"action":"getLinked"}""",
+      sameKeyAccounts,
+      OWNER_KEY,
+    )
+    assertEquals(
+      "accounts:getLinked",
+      JSONObject(sameKeyAccounts.value!!).getJSONObject("data").getString("operation"),
+    )
+
+    val clear = RecordingTarget()
+    dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_CLEAR, "{}", clear, OWNER_KEY)
+    assertEquals(true, JSONObject(clear.value!!).getBoolean("success"))
+
+    val initializeForOtherKey = RecordingTarget()
+    dispatcher.dispatchWithKey(
+      UpiTurboOperations.OPERATION_INITIALIZE,
+      """{"sessionToken":"other_session"}""",
+      initializeForOtherKey,
+      OTHER_KEY,
+    )
+    assertEquals(true, JSONObject(initializeForOtherKey.value!!).getBoolean("success"))
+
+    val destroy = RecordingTarget()
+    dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_DESTROY, "{}", destroy, OTHER_KEY)
+    assertEquals(true, JSONObject(destroy.value!!).getBoolean("success"))
+    assertEquals(1, adapter.clearCount)
+    assertEquals(1, adapter.destroyCount)
+  }
+
+  @Test
+  fun `different key cannot claim or release the owner payment slot`() {
+    var terminalCleanupCount = 0
+    val coordinator = InteractiveOperationCoordinator { terminalCleanupCount += 1 }
+    val scheduler = FakeTimeoutScheduler()
+    val adapter = FakeUpiTurboAdapter().apply { holdPayment = true }
+    val operations = UpiTurboOperations(adapter, scheduler, coordinator)
+    operations.onHostResumed(mock(Activity::class.java))
+    val dispatcher = OperationDispatcher(operations.handlers())
+    dispatcher.dispatchWithKey(
+      UpiTurboOperations.OPERATION_INITIALIZE,
+      """{"sessionToken":"session_token"}""",
+      RecordingTarget(),
+      OWNER_KEY,
+    )
+
+    val foreignBeforePayment = RecordingTarget()
+    dispatcher.dispatchWithKey(
+      UpiTurboOperations.OPERATION_PAYMENT_SUBMIT,
+      """{"options":{}}""",
+      foreignBeforePayment,
+      OTHER_KEY,
+    )
+    assertForeignKeyRejected(foreignBeforePayment)
+    assertEquals(0, terminalCleanupCount)
+    assertNull(adapter.paymentCallback)
+
+    val ownerPayment = RecordingTarget()
+    dispatcher.dispatchWithKey(
+      UpiTurboOperations.OPERATION_PAYMENT_SUBMIT,
+      """{"options":{}}""",
+      ownerPayment,
+      OWNER_KEY,
+    )
+    val ownerCallback = adapter.paymentCallback!!
+    val callsWithOwnerPaymentPending = adapter.callCount
+
+    listOf(
+      UpiTurboOperations.OPERATION_PAYMENT_SUBMIT to """{"options":{}}""",
+      UpiTurboOperations.OPERATION_CLEAR to "{}",
+      UpiTurboOperations.OPERATION_DESTROY to "{}",
+    ).forEach { (operation, payload) ->
+      val target = RecordingTarget()
+      dispatcher.dispatchWithKey(operation, payload, target, OTHER_KEY)
+      assertForeignKeyRejected(target)
+    }
+
+    assertEquals(0, ownerPayment.settlementCount)
+    assertEquals(callsWithOwnerPaymentPending, adapter.callCount)
+    assertEquals(0, adapter.clearCount)
+    assertEquals(0, adapter.destroyCount)
+    assertEquals(0, terminalCleanupCount)
+    assertEquals(true, scheduler.hasPending)
+
+    ownerCallback.onSuccess(PaymentCallbackData("pay_owner", null, null, JSONObject()))
+
+    assertEquals("pay_owner", JSONObject(ownerPayment.value!!).getString("paymentId"))
+    assertEquals(1, ownerPayment.settlementCount)
+    assertEquals(1, terminalCleanupCount)
+    assertEquals(false, scheduler.hasPending)
+  }
+
+  private fun assertForeignKeyRejected(target: RecordingTarget) {
+    assertEquals("E_INVALID_STATE", target.error?.code)
+    assertEquals("UPI Turbo must be initialized before this operation.", target.error?.message)
+    assertNull(target.error?.details)
+    assertEquals(1, target.settlementCount)
+  }
+
   private fun dispatch(
     adapter: UpiTurboHostAdapter?,
     operation: String,
@@ -562,6 +701,11 @@ class UpiTurboOperationsTest {
     val operations = UpiTurboOperations(adapter, scheduler, InteractiveOperationCoordinator())
     operations.onHostResumed(mock(Activity::class.java))
     return OperationDispatcher(operations.handlers())
+  }
+
+  companion object {
+    private const val OWNER_KEY = "rzp_test_key"
+    private const val OTHER_KEY = "rzp_test_other"
   }
 }
 
@@ -743,10 +887,11 @@ private fun OperationDispatcher.dispatchWithKey(
   operation: String,
   payload: String,
   target: RecordingTarget,
+  keyId: String = "rzp_test_key",
 ) {
   dispatch(
     operation,
-    JSONObject(payload).put("keyId", "rzp_test_key").toString(),
+    JSONObject(payload).put("keyId", keyId).toString(),
     target,
   )
 }
@@ -874,6 +1019,8 @@ private class FakeUpiTurboAdapter : UpiTurboHostAdapter {
 
 private class FakeTimeoutScheduler : NativeOperationTimeoutScheduler {
   private var action: (() -> Unit)? = null
+  val hasPending: Boolean
+    get() = action != null
 
   override fun schedule(delayMillis: Long, action: () -> Unit): TimeoutCancellation {
     this.action = action

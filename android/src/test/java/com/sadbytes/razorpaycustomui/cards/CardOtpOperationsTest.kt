@@ -44,7 +44,7 @@ class CardOtpOperationsTest {
     )
     assertEquals("E_INVALID_STATE", busy.error?.code)
 
-    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, "{}")
+    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
     assertEquals(true, JSONObject(redirect.value!!).getBoolean("success"))
     assertEquals(1, SDK.redirectCount)
     assertEquals(1, SDK.releaseCount)
@@ -55,9 +55,9 @@ class CardOtpOperationsTest {
     val SDK = FakeCardOtpSdk()
     val harness = Harness(SDK)
 
-    val data = harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}")
-    val submit = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, """{"otp":"123456"}""")
-    val resend = harness.dispatch(CardOtpOperations.OPERATION_RESEND, "{}")
+    val data = harness.dispatch(CardOtpOperations.OPERATION_DATA, withKey())
+    val submit = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, withKey("""{"otp":"123456"}"""))
+    val resend = harness.dispatch(CardOtpOperations.OPERATION_RESEND, withKey())
 
     assertEquals("E_INVALID_STATE", data.error?.code)
     assertEquals("E_INVALID_STATE", submit.error?.code)
@@ -68,7 +68,7 @@ class CardOtpOperationsTest {
   }
 
   @Test
-  fun `blank key-only follow-up payload is rejected before touching the SDK`() {
+  fun `missing or blank follow-up key is rejected before touching the SDK`() {
     val SDK = FakeCardOtpSdk()
     val harness = Harness(SDK)
     harness.dispatch(
@@ -76,12 +76,14 @@ class CardOtpOperationsTest {
       payload("""{"method":"card","card[number]":"4111111111111111"}"""),
     )
 
-    val target = harness.dispatch(
+    val missing = harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}")
+    val blank = harness.dispatch(
       CardOtpOperations.OPERATION_DATA,
       """{"keyId":" "}""",
     )
 
-    assertEquals("E_INVALID_ARGUMENT", target.error?.code)
+    assertEquals("E_INVALID_ARGUMENT", missing.error?.code)
+    assertEquals("E_INVALID_ARGUMENT", blank.error?.code)
     assertEquals(0, SDK.getOtpDataCalls)
   }
 
@@ -96,11 +98,11 @@ class CardOtpOperationsTest {
       CardOtpOperations.OPERATION_CHECK_ELIGIBILITY,
       payload("""{"method":"card","card[number]":"4111111111111111"}"""),
     )
-    val data = harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}")
-    val resend = harness.dispatch(CardOtpOperations.OPERATION_RESEND, "{}")
+    val data = harness.dispatch(CardOtpOperations.OPERATION_DATA, withKey())
+    val resend = harness.dispatch(CardOtpOperations.OPERATION_RESEND, withKey())
     val failedSubmit = harness.dispatch(
       CardOtpOperations.OPERATION_SUBMIT,
-      """{"otp":"123456"}""",
+      withKey("""{"otp":"123456"}"""),
     )
 
     assertEquals(true, JSONObject(data.value!!).getBoolean("otpGenerateResponse"))
@@ -113,7 +115,7 @@ class CardOtpOperationsTest {
     assertEquals(0, SDK.releaseCount)
 
     SDK.rejectSubmittedOtp = false
-    val retry = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, """{"otp":"654321"}""")
+    val retry = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, withKey("""{"otp":"654321"}"""))
 
     assertEquals(false, JSONObject(retry.value!!).getBoolean("onOtpSubmitError"))
     assertEquals(2, SDK.submitOtpCalls)
@@ -126,7 +128,7 @@ class CardOtpOperationsTest {
     val harness = Harness(SDK)
     harness.startGeneratedOtpFlow()
 
-    val submit = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, """{"otp":"123456"}""")
+    val submit = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, withKey("""{"otp":"123456"}"""))
 
     assertEquals(0, submit.settlementCount)
     assertEquals(0, SDK.releaseCount)
@@ -154,7 +156,7 @@ class CardOtpOperationsTest {
     val SDK = FakeCardOtpSdk().apply { holdSubmit = true }
     val harness = Harness(SDK)
     harness.startGeneratedOtpFlow()
-    val submit = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, """{"otp":"123456"}""")
+    val submit = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, withKey("""{"otp":"123456"}"""))
 
     SDK.submitCallback!!.onPaymentFailure(
       2,
@@ -204,7 +206,7 @@ class CardOtpOperationsTest {
     val SDK = FakeCardOtpSdk().apply { holdOtpData = true }
     val harness = Harness(SDK)
     harness.startEligibleFlow()
-    val pending = harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}")
+    val pending = harness.dispatch(CardOtpOperations.OPERATION_DATA, withKey())
     val lateCallback = SDK.otpDataCallback!!
 
     harness.scheduler.fire()
@@ -218,7 +220,7 @@ class CardOtpOperationsTest {
     val SDK = FakeCardOtpSdk().apply { holdResend = true }
     val harness = Harness(SDK)
     harness.startGeneratedOtpFlow()
-    val pending = harness.dispatch(CardOtpOperations.OPERATION_RESEND, "{}")
+    val pending = harness.dispatch(CardOtpOperations.OPERATION_RESEND, withKey())
     val lateCallback = SDK.resendCallback!!
 
     harness.scheduler.fire()
@@ -232,7 +234,7 @@ class CardOtpOperationsTest {
     val SDK = FakeCardOtpSdk().apply { holdSubmit = true }
     val harness = Harness(SDK)
     harness.startGeneratedOtpFlow()
-    val pending = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, """{"otp":"123456"}""")
+    val pending = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, withKey("""{"otp":"123456"}"""))
     val lateCallback = SDK.submitCallback!!
 
     harness.scheduler.fire()
@@ -252,10 +254,10 @@ class CardOtpOperationsTest {
     }
     val harness = Harness(SDK)
     harness.startEligibleFlow()
-    val data = harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}")
+    val data = harness.dispatch(CardOtpOperations.OPERATION_DATA, withKey())
     val lateCallback = SDK.otpDataCallback!!
 
-    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, "{}")
+    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
     lateCallback.onResult(true)
 
     assertEquals("E_CANCELLED", data.error?.code)
@@ -306,8 +308,8 @@ class CardOtpOperationsTest {
       payload("""{"method":"card","card[number]":"4111111111111111"}"""),
     )
 
-    val cancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, "{}")
-    val afterCancel = harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}")
+    val cancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey())
+    val afterCancel = harness.dispatch(CardOtpOperations.OPERATION_DATA, withKey())
 
     assertEquals(true, JSONObject(cancel.value!!).getBoolean("success"))
     assertEquals(1, cancel.settlementCount)
@@ -344,7 +346,7 @@ class CardOtpOperationsTest {
       payload("""{"method":"card","card[number]":"4111111111111111"}"""),
     )
     val firstCallback = SDK.eligibilityCallback!!
-    harness.dispatch(CardOtpOperations.OPERATION_CANCEL, "{}")
+    harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey())
 
     SDK.holdEligibility = true
     val second = harness.dispatch(
@@ -359,7 +361,7 @@ class CardOtpOperationsTest {
     assertEquals(0, second.settlementCount)
 
     secondCallback.onResult(true)
-    val secondCancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, "{}")
+    val secondCancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey())
 
     assertEquals(true, JSONObject(second.value!!).getBoolean("isNativeOtpEnabled"))
     assertEquals(true, JSONObject(secondCancel.value!!).getBoolean("success"))
@@ -377,15 +379,15 @@ class CardOtpOperationsTest {
       CardOtpOperations.OPERATION_CHECK_ELIGIBILITY,
       payload("""{"method":"card","card[number]":"4111111111111111"}"""),
     )
-    val firstData = harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}")
+    val firstData = harness.dispatch(CardOtpOperations.OPERATION_DATA, withKey())
     val firstDataCallback = SDK.otpDataCallback!!
 
-    harness.dispatch(CardOtpOperations.OPERATION_CANCEL, "{}")
+    harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey())
     harness.dispatch(
       CardOtpOperations.OPERATION_CHECK_ELIGIBILITY,
       payload("""{"method":"card","card[number]":"5555555555554444"}"""),
     )
-    val secondData = harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}")
+    val secondData = harness.dispatch(CardOtpOperations.OPERATION_DATA, withKey())
     val secondDataCallback = SDK.otpDataCallback!!
 
     firstDataCallback.onResult(true)
@@ -395,7 +397,7 @@ class CardOtpOperationsTest {
     assertEquals(0, secondData.settlementCount)
 
     secondDataCallback.onResult(true)
-    val secondCancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, "{}")
+    val secondCancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey())
 
     assertEquals(true, JSONObject(secondData.value!!).getBoolean("otpGenerateResponse"))
     assertEquals(true, JSONObject(secondCancel.value!!).getBoolean("success"))
@@ -413,13 +415,13 @@ class CardOtpOperationsTest {
     )
     val callback = SDK.eligibilityCallback!!
 
-    harness.dispatch(CardOtpOperations.OPERATION_CANCEL, "{}")
+    harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey())
     callback.onResult(false)
 
     assertEquals(1, eligibility.settlementCount)
     assertEquals(true, JSONObject(eligibility.value!!).getBoolean("isNativeOtpEnabled"))
     assertEquals(1, SDK.releaseCount)
-    assertEquals("E_INVALID_STATE", harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}").error?.code)
+    assertEquals("E_INVALID_STATE", harness.dispatch(CardOtpOperations.OPERATION_DATA, withKey()).error?.code)
   }
 
   @Test
@@ -448,7 +450,7 @@ class CardOtpOperationsTest {
     assertEquals(0, second.settlementCount)
 
     secondCallback.onResult(true)
-    val secondCancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, "{}")
+    val secondCancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey())
 
     assertEquals(true, JSONObject(second.value!!).getBoolean("isNativeOtpEnabled"))
     assertEquals(true, JSONObject(secondCancel.value!!).getBoolean("success"))
@@ -473,14 +475,100 @@ class CardOtpOperationsTest {
     assertEquals(0, SDK.cardsFlowCalls)
   }
 
+  @Test
+  fun `different key cannot access OTP phases and the owner key remains usable`() {
+    val SDK = FakeCardOtpSdk().apply { rejectSubmittedOtp = true }
+    val harness = Harness(SDK)
+    harness.startEligibleFlow()
+
+    val foreignData = harness.dispatch(CardOtpOperations.OPERATION_DATA, withKey(keyId = OTHER_KEY))
+    assertForeignKeyRejected(foreignData)
+    assertEquals(0, SDK.getOtpDataCalls)
+
+    val data = harness.dispatch(CardOtpOperations.OPERATION_DATA, withKey())
+    assertEquals(true, JSONObject(data.value!!).getBoolean("otpGenerateResponse"))
+
+    val foreignResend = harness.dispatch(CardOtpOperations.OPERATION_RESEND, withKey(keyId = OTHER_KEY))
+    assertForeignKeyRejected(foreignResend)
+    assertEquals(0, SDK.resendCalls)
+
+    val resend = harness.dispatch(CardOtpOperations.OPERATION_RESEND, withKey())
+    assertEquals(true, JSONObject(resend.value!!).getBoolean("otpResendResponse"))
+
+    val foreignSubmit = harness.dispatch(
+      CardOtpOperations.OPERATION_SUBMIT,
+      withKey("""{"otp":"123456"}""", OTHER_KEY),
+    )
+    assertForeignKeyRejected(foreignSubmit)
+    assertEquals(0, SDK.submitOtpCalls)
+
+    val submit = harness.dispatch(
+      CardOtpOperations.OPERATION_SUBMIT,
+      withKey("""{"otp":"123456"}"""),
+    )
+    assertEquals("E_OTP_FAILED", submit.error?.code)
+
+    val foreignRedirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey(keyId = OTHER_KEY))
+    val foreignCancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey(keyId = OTHER_KEY))
+
+    assertForeignKeyRejected(foreignRedirect)
+    assertForeignKeyRejected(foreignCancel)
+    assertEquals(0, SDK.redirectCount)
+    assertEquals(0, SDK.releaseCount)
+
+    val cancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey())
+    assertEquals(true, JSONObject(cancel.value!!).getBoolean("success"))
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `different key cannot interrupt a pending OTP operation`() {
+    val SDK = FakeCardOtpSdk().apply { holdResend = true }
+    val harness = Harness(SDK)
+    harness.startGeneratedOtpFlow()
+    val ownerResend = harness.dispatch(CardOtpOperations.OPERATION_RESEND, withKey())
+
+    val foreignRedirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey(keyId = OTHER_KEY))
+    val foreignCancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey(keyId = OTHER_KEY))
+
+    assertForeignKeyRejected(foreignRedirect)
+    assertForeignKeyRejected(foreignCancel)
+    assertEquals(0, ownerResend.settlementCount)
+    assertEquals(0, SDK.redirectCount)
+    assertEquals(0, SDK.releaseCount)
+    assertEquals(true, harness.scheduler.hasPending)
+
+    val ownerCancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey())
+    assertEquals(true, JSONObject(ownerCancel.value!!).getBoolean("success"))
+    assertEquals("E_CANCELLED", ownerResend.error?.code)
+    assertEquals(1, ownerResend.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+    assertEquals(false, harness.scheduler.hasPending)
+  }
+
   private fun payload(optionsJson: String) =
     """{"keyId":"rzp_test_key","options":$optionsJson}"""
+
+  private fun withKey(payload: String = "{}", keyId: String = OWNER_KEY): String =
+    JSONObject(payload).put("keyId", keyId).toString()
+
+  private fun assertForeignKeyRejected(target: RecordingTarget) {
+    assertEquals("E_INVALID_STATE", target.error?.code)
+    assertEquals("The native card OTP flow is not in the required state.", target.error?.message)
+    assertNull(target.error?.details)
+    assertEquals(1, target.settlementCount)
+  }
 
   private fun assertTimedOutOnce(target: RecordingTarget, SDK: FakeCardOtpSdk) {
     assertEquals("E_SDK", target.error?.code)
     assertEquals("The Razorpay SDK operation timed out.", target.error?.message)
     assertEquals(1, target.settlementCount)
     assertEquals(1, SDK.releaseCount)
+  }
+
+  companion object {
+    private const val OWNER_KEY = "rzp_test_key"
+    private const val OTHER_KEY = "rzp_test_other"
   }
 }
 
@@ -512,7 +600,10 @@ private class Harness(
 
   fun startGeneratedOtpFlow() {
     startEligibleFlow()
-    val data = dispatch(CardOtpOperations.OPERATION_DATA, "{}")
+    val data = dispatch(
+      CardOtpOperations.OPERATION_DATA,
+      """{"keyId":"rzp_test_key"}""",
+    )
     assertEquals(true, JSONObject(data.value!!).getBoolean("otpGenerateResponse"))
   }
 }

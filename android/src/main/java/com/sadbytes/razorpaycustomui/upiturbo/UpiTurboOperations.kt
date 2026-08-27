@@ -27,7 +27,7 @@ class UpiTurboOperations(
 ) {
   private val lock = Any()
   private val adapterLifecycleLock = Any()
-  private var initialized = false
+  private var session: Session = Session.Uninitialized
   private var pending: TimedOperation? = null
   private var hostAvailable = false
   private var activityAttached = false
@@ -86,7 +86,7 @@ class UpiTurboOperations(
       if (!invalidated) {
         hostGeneration += 1
         hostAvailable = false
-        initialized = false
+        session = Session.Uninitialized
         shouldDetach = activityAttached
         activityAttached = false
       }
@@ -108,7 +108,7 @@ class UpiTurboOperations(
         invalidated = true
         hostGeneration += 1
         hostAvailable = false
-        initialized = false
+        session = Session.Uninitialized
         shouldDetach = activityAttached
         activityAttached = false
         shouldDestroy = true
@@ -150,14 +150,14 @@ class UpiTurboOperations(
     val current = adapter ?: throw unavailableException()
     if (!isAvailable()) throw unavailableException()
     rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
-    OperationPayload.requireNonBlankString(payload, "keyId")
+    val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     val token = OperationPayload.requireNonBlankString(payload, "sessionToken")
     val options = fieldsExcept(payload, "keyId", "sessionToken")
-    val operation = begin(settlement, requiresInitialized = false, initialize = true)
+    val operation = begin(settlement, keyId, initialize = true)
 
     try {
       current.initialize(token, JSONObject(options.toString()), successOnlyCallback(operation) {
-        synchronized(lock) { initialized = true }
+        session = Session.Initialized(keyId)
       })
     } catch (_: Exception) {
       operation.reject(sdkFailure("initialize UPI Turbo"))
@@ -168,10 +168,10 @@ class UpiTurboOperations(
     val current = adapter ?: throw unavailableException()
     if (!isAvailable()) throw unavailableException()
     rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
-    OperationPayload.requireNonBlankString(payload, "keyId")
+    val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     val token = OperationPayload.requireNonBlankString(payload, "sessionToken")
     OperationPayload.requireOnlyFields(payload, "keyId", "sessionToken")
-    val operation = begin(settlement, requiresInitialized = true)
+    val operation = begin(settlement, keyId)
 
     try {
       current.updateSession(token, successOnlyCallback(operation))
@@ -203,11 +203,11 @@ class UpiTurboOperations(
     if (!isAvailable()) throw unavailableException()
     rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
     if (payload.has("action")) throw invalidArgument()
-    OperationPayload.requireNonBlankString(payload, "keyId")
+    val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     OperationPayload.requireObject(payload, "account")
     validateKnownObjectFields(payload)
     val options = fieldsExcept(payload, "keyId")
-    val operation = begin(settlement, requiresInitialized = true)
+    val operation = begin(settlement, keyId)
 
     try {
       current.balance("get", JSONObject(options.toString()), dataCallback(operation))
@@ -271,11 +271,11 @@ class UpiTurboOperations(
     val current = adapter ?: throw unavailableException()
     if (!isAvailable()) throw unavailableException()
     rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
-    OperationPayload.requireNonBlankString(payload, "keyId")
+    val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     val action = requireAction(payload, requiredFieldsByAction)
     validateKnownObjectFields(payload)
     val options = fieldsExcept(payload, "keyId", "action")
-    val operation = begin(settlement, requiresInitialized = true)
+    val operation = begin(settlement, keyId)
 
     try {
       current.call(action, JSONObject(options.toString()), dataCallback(operation))
@@ -288,10 +288,9 @@ class UpiTurboOperations(
     val current = adapter ?: throw unavailableException()
     if (!isAvailable()) throw unavailableException()
     rejectUnsupportedEnvelopeFields(payload, allowOptions = true)
-    OperationPayload.requireNonBlankString(payload, "keyId")
+    val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     val options = OperationPayload.requireObject(payload, "options")
-    if (!interactiveOperations.claim(settlement)) return
-    val operation = begin(settlement, requiresInitialized = true)
+    val operation = beginInteractive(settlement, keyId) ?: return
 
     try {
       current.submitPayment(JSONObject(options.toString()), object : NativePaymentResultCallback {
@@ -314,14 +313,14 @@ class UpiTurboOperations(
   }
 
   private fun clear(payload: JSONObject, settlement: Settlement) {
-    requireNonBlankKeyOnly(payload)
+    val keyId = requireNonBlankKeyOnly(payload)
     val current = adapter ?: throw unavailableException()
     if (!isAvailable()) throw unavailableException()
-    val operation = begin(settlement, requiresInitialized = true)
+    val operation = begin(settlement, keyId)
 
     try {
       current.clear(successOnlyCallback(operation) {
-        synchronized(lock) { initialized = false }
+        session = Session.Uninitialized
       })
     } catch (_: Exception) {
       operation.reject(sdkFailure("clear UPI Turbo"))
@@ -329,16 +328,17 @@ class UpiTurboOperations(
   }
 
   private fun destroy(payload: JSONObject, settlement: Settlement) {
-    requireNonBlankKeyOnly(payload)
+    val keyId = requireNonBlankKeyOnly(payload)
     adapter ?: throw unavailableException()
     var shouldDetach = false
     synchronized(lock) {
       if (invalidated || !hostAvailable) throw unavailableException()
+      requireOwnerLocked(keyId)
       if (pending != null) throw busy()
       invalidated = true
       hostGeneration += 1
       hostAvailable = false
-      initialized = false
+      session = Session.Uninitialized
       shouldDetach = activityAttached
       activityAttached = false
     }
@@ -351,23 +351,66 @@ class UpiTurboOperations(
 
   private fun begin(
     settlement: Settlement,
-    requiresInitialized: Boolean,
+    keyId: String,
     initialize: Boolean = false,
   ): TimedOperation = synchronized(lock) {
     if (invalidated || !hostAvailable) throw unavailableException()
+    requireCanBeginLocked(keyId, initialize)
+    try {
+      createTimedOperationLocked(settlement)
+    } catch (error: Exception) {
+      if (initialize) session = Session.Uninitialized
+      throw error
+    }
+  }
+
+  private fun beginInteractive(settlement: Settlement, keyId: String): TimedOperation? = synchronized(lock) {
+    requireCanBeginLocked(keyId, initialize = false)
+    if (!interactiveOperations.claim(settlement)) return@synchronized null
+    createTimedOperationLocked(settlement)
+  }
+
+  private fun requireCanBeginLocked(keyId: String, initialize: Boolean) {
+    if (invalidated || !hostAvailable) throw unavailableException()
+    if (initialize) {
+      when (val current = session) {
+        Session.Uninitialized -> Unit
+        is Session.Initializing -> {
+          if (current.ownerKeyId != keyId) throw invalidState()
+          throw busy()
+        }
+        is Session.Initialized -> throw invalidState()
+      }
+    } else {
+      requireOwnerLocked(keyId)
+    }
     if (pending != null) throw busy()
-    if (requiresInitialized && !initialized) throw invalidState()
-    if (initialize && initialized) throw invalidState()
-    TimedOperation(
+    if (initialize) session = Session.Initializing(keyId)
+  }
+
+  private fun requireOwnerLocked(keyId: String) {
+    val current = session
+    if (current.ownerKeyId != keyId) throw invalidState()
+    if (current !is Session.Initialized && pending == null) throw invalidState()
+  }
+
+  private fun createTimedOperationLocked(settlement: Settlement): TimedOperation {
+    lateinit var operation: TimedOperation
+    operation = TimedOperation(
       settlement,
       timeoutScheduler,
       timeoutMillis,
       onFinished = {
         synchronized(lock) {
-          if (pending != null) pending = null
+          if (pending === operation) {
+            pending = null
+            if (session is Session.Initializing) session = Session.Uninitialized
+          }
         }
       },
-    ).also { pending = it }
+    )
+    pending = operation
+    return operation
   }
 
   private fun successOnlyCallback(
@@ -375,9 +418,15 @@ class UpiTurboOperations(
     beforeResolve: () -> Unit = {},
   ) = object : NativeJsonResultCallback {
     override fun onSuccess(data: JSONObject) {
-      if (operation.resolve(JSONObject().put("success", true).toString())) {
-        beforeResolve()
+      val ownsOperation = synchronized(lock) {
+        if (pending !== operation) {
+          false
+        } else {
+          beforeResolve()
+          true
+        }
       }
+      if (ownsOperation) operation.resolve(JSONObject().put("success", true).toString())
     }
 
     override fun onFailure(error: NativeAdapterError) {
@@ -412,9 +461,9 @@ class UpiTurboOperations(
     }
   }
 
-  private fun requireNonBlankKeyOnly(payload: JSONObject) {
+  private fun requireNonBlankKeyOnly(payload: JSONObject): String {
     OperationPayload.requireOnlyFields(payload, "keyId")
-    OperationPayload.requireNonBlankString(payload, "keyId")
+    return OperationPayload.requireNonBlankString(payload, "keyId")
   }
 
   private fun rejectUnsupportedEnvelopeFields(payload: JSONObject, allowOptions: Boolean) {
@@ -499,6 +548,22 @@ class UpiTurboOperations(
       }
     }
     if (shouldDestroy) adapter?.destroySafely()
+  }
+
+  private sealed interface Session {
+    val ownerKeyId: String?
+
+    data object Uninitialized : Session {
+      override val ownerKeyId: String? = null
+    }
+
+    data class Initializing(
+      override val ownerKeyId: String,
+    ) : Session
+
+    data class Initialized(
+      override val ownerKeyId: String,
+    ) : Session
   }
 }
 

@@ -86,7 +86,7 @@ private class CardOtpStateMachine(
     }
 
     val checking = synchronized(lock) {
-      State.CheckingEligibility(session.id, session.flowSettlement, SDK).also {
+      State.CheckingEligibility(session.id, session.flowSettlement, SDK, keyId).also {
         state = it
         startPendingDeadlineLocked(session.id, settlement)
       }
@@ -99,7 +99,7 @@ private class CardOtpStateMachine(
             if (state !== checking) return@synchronized null
             clearPendingOperationLocked(session.id, settlement)
             state = if (success) {
-              State.Eligible(session.id, session.flowSettlement, SDK)
+              State.Eligible(session.id, session.flowSettlement, SDK, keyId)
             } else {
               State.Idle
             }
@@ -124,10 +124,11 @@ private class CardOtpStateMachine(
   }
 
   fun data(payload: JSONObject, settlement: Settlement) {
-    requireFollowUpPayload(payload)
+    val keyId = requireFollowUpKey(payload)
     val generating = synchronized(lock) {
       val active = state as? State.Eligible ?: throw invalidState()
-      State.GeneratingOtp(active.sessionId, active.flowSettlement, active.SDK).also {
+      active.requireOwner(keyId)
+      State.GeneratingOtp(active.sessionId, active.flowSettlement, active.SDK, active.ownerKeyId).also {
         state = it
         startPendingDeadlineLocked(active.sessionId, settlement)
       }
@@ -140,9 +141,19 @@ private class CardOtpStateMachine(
             if (state !== generating) return@synchronized false
             clearPendingOperationLocked(generating.sessionId, settlement)
             state = if (success) {
-              State.OtpGenerated(generating.sessionId, generating.flowSettlement, generating.SDK)
+              State.OtpGenerated(
+                generating.sessionId,
+                generating.flowSettlement,
+                generating.SDK,
+                generating.ownerKeyId,
+              )
             } else {
-              State.Eligible(generating.sessionId, generating.flowSettlement, generating.SDK)
+              State.Eligible(
+                generating.sessionId,
+                generating.flowSettlement,
+                generating.SDK,
+                generating.ownerKeyId,
+              )
             }
             true
           }
@@ -157,7 +168,12 @@ private class CardOtpStateMachine(
     } catch (_: Exception) {
       synchronized(lock) {
         if (state !== generating) return@synchronized
-        state = State.Eligible(generating.sessionId, generating.flowSettlement, generating.SDK)
+        state = State.Eligible(
+          generating.sessionId,
+          generating.flowSettlement,
+          generating.SDK,
+          generating.ownerKeyId,
+        )
         clearPendingOperationLocked(generating.sessionId, settlement)
       }
       throw sdkException()
@@ -165,10 +181,11 @@ private class CardOtpStateMachine(
   }
 
   fun resend(payload: JSONObject, settlement: Settlement) {
-    requireFollowUpPayload(payload)
+    val keyId = requireFollowUpKey(payload)
     val resending = synchronized(lock) {
       val active = state as? State.OtpGenerated ?: throw invalidState()
-      State.ResendingOtp(active.sessionId, active.flowSettlement, active.SDK).also {
+      active.requireOwner(keyId)
+      State.ResendingOtp(active.sessionId, active.flowSettlement, active.SDK, active.ownerKeyId).also {
         state = it
         startPendingDeadlineLocked(active.sessionId, settlement)
       }
@@ -180,7 +197,12 @@ private class CardOtpStateMachine(
           val ownsState = synchronized(lock) {
             if (state !== resending) return@synchronized false
             clearPendingOperationLocked(resending.sessionId, settlement)
-            state = State.OtpGenerated(resending.sessionId, resending.flowSettlement, resending.SDK)
+            state = State.OtpGenerated(
+              resending.sessionId,
+              resending.flowSettlement,
+              resending.SDK,
+              resending.ownerKeyId,
+            )
             true
           }
           if (!ownsState) return
@@ -194,7 +216,12 @@ private class CardOtpStateMachine(
     } catch (_: Exception) {
       synchronized(lock) {
         if (state !== resending) return@synchronized
-        state = State.OtpGenerated(resending.sessionId, resending.flowSettlement, resending.SDK)
+        state = State.OtpGenerated(
+          resending.sessionId,
+          resending.flowSettlement,
+          resending.SDK,
+          resending.ownerKeyId,
+        )
         clearPendingOperationLocked(resending.sessionId, settlement)
       }
       throw sdkException()
@@ -202,10 +229,13 @@ private class CardOtpStateMachine(
   }
 
   fun submit(payload: JSONObject, settlement: Settlement) {
+    OperationPayload.requireOnlyFields(payload, "keyId", "otp")
+    val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     val otp = OperationPayload.requireNonBlankString(payload, "otp")
     val submitting = synchronized(lock) {
       val active = state as? State.OtpGenerated ?: throw invalidState()
-      State.SubmittingOtp(active.sessionId, active.flowSettlement, active.SDK).also {
+      active.requireOwner(keyId)
+      State.SubmittingOtp(active.sessionId, active.flowSettlement, active.SDK, active.ownerKeyId).also {
         state = it
         startPendingDeadlineLocked(active.sessionId, settlement)
       }
@@ -221,6 +251,7 @@ private class CardOtpStateMachine(
               submitting.sessionId,
               submitting.flowSettlement,
               submitting.SDK,
+              submitting.ownerKeyId,
             )
             true
           }
@@ -261,7 +292,12 @@ private class CardOtpStateMachine(
     } catch (_: Exception) {
       synchronized(lock) {
         if (state !== submitting) return@synchronized
-        state = State.OtpGenerated(submitting.sessionId, submitting.flowSettlement, submitting.SDK)
+        state = State.OtpGenerated(
+          submitting.sessionId,
+          submitting.flowSettlement,
+          submitting.SDK,
+          submitting.ownerKeyId,
+        )
         clearPendingOperationLocked(submitting.sessionId, settlement)
       }
       throw sdkException()
@@ -269,9 +305,10 @@ private class CardOtpStateMachine(
   }
 
   fun redirect(payload: JSONObject, settlement: Settlement) {
-    requireFollowUpPayload(payload)
+    val keyId = requireFollowUpKey(payload)
     val redirecting = synchronized(lock) {
       val active = state as? ActiveState ?: throw invalidState()
+      active.requireOwner(keyId)
       rejectPendingOperationLocked(active.sessionId, terminalOperationError())
       State.Redirecting(active).also {
         state = it
@@ -302,9 +339,10 @@ private class CardOtpStateMachine(
   }
 
   fun cancel(payload: JSONObject, settlement: Settlement) {
-    requireFollowUpPayload(payload)
+    val keyId = requireFollowUpKey(payload)
     val active = synchronized(lock) {
       val current = state as? ActiveState ?: throw invalidState()
+      current.requireOwner(keyId)
       state = State.Idle
       rejectPendingOperationLocked(current.sessionId, cancelledError())
       current
@@ -401,10 +439,13 @@ private class CardOtpStateMachine(
       true
     }
 
-  private fun requireFollowUpPayload(payload: JSONObject) {
-    if (payload.length() == 0) return
+  private fun requireFollowUpKey(payload: JSONObject): String {
     OperationPayload.requireOnlyFields(payload, "keyId")
-    OperationPayload.requireNonBlankString(payload, "keyId")
+    return OperationPayload.requireNonBlankString(payload, "keyId")
+  }
+
+  private fun ActiveState.requireOwner(keyId: String) {
+    if (ownerKeyId != keyId) throw invalidState()
   }
 
   private fun invalidState() = NativeOperationException(
@@ -503,36 +544,42 @@ private sealed interface State {
     override val sessionId: Any,
     override val flowSettlement: Settlement,
     override val SDK: RazorpaySdk,
+    override val ownerKeyId: String,
   ) : State, ActiveState
 
   data class Eligible(
     override val sessionId: Any,
     override val flowSettlement: Settlement,
     override val SDK: RazorpaySdk,
+    override val ownerKeyId: String,
   ) : State, ActiveState
 
   data class GeneratingOtp(
     override val sessionId: Any,
     override val flowSettlement: Settlement,
     override val SDK: RazorpaySdk,
+    override val ownerKeyId: String,
   ) : State, ActiveState
 
   data class OtpGenerated(
     override val sessionId: Any,
     override val flowSettlement: Settlement,
     override val SDK: RazorpaySdk,
+    override val ownerKeyId: String,
   ) : State, ActiveState
 
   data class ResendingOtp(
     override val sessionId: Any,
     override val flowSettlement: Settlement,
     override val SDK: RazorpaySdk,
+    override val ownerKeyId: String,
   ) : State, ActiveState
 
   data class SubmittingOtp(
     override val sessionId: Any,
     override val flowSettlement: Settlement,
     override val SDK: RazorpaySdk,
+    override val ownerKeyId: String,
   ) : State, ActiveState
 
   data class Redirecting(
@@ -541,6 +588,7 @@ private sealed interface State {
     override val sessionId: Any = previousState.sessionId
     override val flowSettlement: Settlement = previousState.flowSettlement
     override val SDK: RazorpaySdk = previousState.SDK
+    override val ownerKeyId: String = previousState.ownerKeyId
   }
 }
 
@@ -548,4 +596,5 @@ private sealed interface ActiveState : State {
   val sessionId: Any
   val flowSettlement: Settlement
   val SDK: RazorpaySdk
+  val ownerKeyId: String
 }

@@ -1,5 +1,37 @@
-import type { JsonObject, PaymentMethods } from '../types';
+import type {
+  JsonObject,
+  PaymentMethods,
+  PaymentMethodsOptions,
+} from '../types';
+import { assertJsonObjectInput, invalidArgument } from './json';
 import { invalidResponse, requireJsonObject } from './response';
+
+export function serializePaymentMethodsOptions(
+  options: PaymentMethodsOptions
+): JsonObject {
+  const input = assertJsonObjectInput(options, 'payment method options');
+  const payload =
+    input.nativeOptions === undefined
+      ? {}
+      : assertJsonObjectInput(input.nativeOptions, 'nativeOptions');
+
+  if (input.currency !== undefined) {
+    if (
+      typeof input.currency !== 'string' ||
+      !/^[A-Z]{3}$/.test(input.currency)
+    ) {
+      throw invalidArgument('currency must be a three-letter uppercase code.');
+    }
+    payload.currency = input.currency;
+  }
+  if (input.recurring !== undefined) {
+    if (typeof input.recurring !== 'boolean') {
+      throw invalidArgument('recurring must be a boolean.');
+    }
+    payload.recurring = input.recurring;
+  }
+  return payload;
+}
 
 export function decodePaymentMethodsObject(value: unknown): PaymentMethods {
   const raw = requireJsonObject(value, 'payment methods');

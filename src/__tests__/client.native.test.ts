@@ -307,6 +307,41 @@ describe('native client transport mapping', () => {
     );
   });
 
+  test.each([{ currency: 'inr' }, { currency: 123 }, { recurring: 'true' }])(
+    'rejects invalid payment method options before transport: %j',
+    async (options) => {
+      const client = createRazorpayCustomUI({ keyId: 'rzp_test_123' });
+
+      await expect(
+        client.paymentMethods.get(options as never)
+      ).rejects.toMatchObject({ code: 'E_INVALID_ARGUMENT' });
+      expect(nativeInvoke).not.toHaveBeenCalled();
+    }
+  );
+
+  test('forwards only known payment method fields and native options', async () => {
+    const client = createRazorpayCustomUI({ keyId: 'rzp_test_123' });
+    nativeInvoke.mockResolvedValueOnce('{"card":true}');
+
+    await client.paymentMethods.get({
+      currency: 'INR',
+      nativeOptions: {
+        currency: 'USD',
+        experimental_flag: true,
+        recurring: false,
+      },
+      recurring: true,
+      recurrng: false,
+    } as never);
+
+    expect(lastPayload()).toEqual({
+      currency: 'INR',
+      experimental_flag: true,
+      keyId: 'rzp_test_123',
+      recurring: true,
+    });
+  });
+
   test('validates non-interactive responses through the Android adapter', async () => {
     const client = createRazorpayCustomUI({ keyId: 'rzp_test_123' });
     nativeInvoke.mockResolvedValueOnce('{"data":[]}');

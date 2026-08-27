@@ -8,6 +8,7 @@ import {
   serializeCardOtpSubmitRequest,
   serializeExternalPaymentRequest,
   serializeJsonOptionsRequest,
+  serializePaymentMethodsOptions,
   serializePaymentRequest,
   serializeRecommendationsRequest,
   serializeSubscriptionAmountRequest,
@@ -110,18 +111,9 @@ export function createNativeClient(
     },
     paymentMethods: {
       async get(options = {}) {
-        const { nativeOptions, ...typedOptions } = assertJsonObjectInput(
-          options,
-          'payment method options'
-        );
         const json = await invoke(
           operations.paymentMethodsGet,
-          withKey({
-            ...(nativeOptions === undefined
-              ? {}
-              : assertJsonObjectInput(nativeOptions, 'nativeOptions')),
-            ...typedOptions,
-          })
+          withKey(serializePaymentMethodsOptions(options))
         );
         return platform.decodePaymentMethods(json);
       },

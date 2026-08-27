@@ -6,6 +6,7 @@ import {
 import { filterPublicCallbackData } from './payments';
 
 export { serializePaymentRequest } from './payments';
+export { serializePaymentMethodsOptions } from './discovery';
 export { decodeJson } from './response';
 export { serializeCardOtpSubmitRequest } from './cards';
 export { serializeAssetLogoRequest } from './assets';

@@ -35,6 +35,9 @@
   allowlists.
 - Validate payment amounts, currencies, method-specific fields, SDK envelopes,
   payment identifiers, error codes, and JSON-safe values at runtime.
+- Require card CVV and method-specific payment fields in the public TypeScript
+  contract. Validate typed payment-method discovery options and drop unknown
+  top-level keys instead of forwarding them to native SDKs.
 - Decode native response JSON from `unknown` through operation-specific
   runtime decoders. Reject malformed SDK-version and payment-success envelopes,
   including wrong-typed optional payment identifiers.

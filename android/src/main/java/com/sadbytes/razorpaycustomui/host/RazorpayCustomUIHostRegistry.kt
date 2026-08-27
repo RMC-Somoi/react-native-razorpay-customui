@@ -1,6 +1,8 @@
 package com.sadbytes.razorpaycustomui.host
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import com.sadbytes.razorpaycustomui.sdk.PaymentCallbackData
 import org.json.JSONObject
 
@@ -22,13 +24,30 @@ interface NativePaymentResultCallback {
   fun onFailure(error: NativeAdapterError)
 }
 
-interface AmazonPayHostAdapter {
+interface AndroidActivityAwareHostAdapter {
+  fun attachActivity(activity: Activity) = Unit
+
+  fun detachActivity() = Unit
+
+  fun onActivityResult(
+    activity: Activity,
+    requestCode: Int,
+    resultCode: Int,
+    data: Intent?,
+  ) = Unit
+}
+
+interface AmazonPayHostAdapter : AndroidActivityAwareHostAdapter {
   fun pay(options: JSONObject, callback: NativePaymentResultCallback)
+
+  fun pay(keyId: String, options: JSONObject, callback: NativePaymentResultCallback) {
+    pay(options, callback)
+  }
 
   fun destroy() = Unit
 }
 
-interface UpiTurboHostAdapter {
+interface UpiTurboHostAdapter : AndroidActivityAwareHostAdapter {
   fun initialize(token: String, options: JSONObject, callback: NativeJsonResultCallback)
 
   fun updateSession(token: String, callback: NativeJsonResultCallback)

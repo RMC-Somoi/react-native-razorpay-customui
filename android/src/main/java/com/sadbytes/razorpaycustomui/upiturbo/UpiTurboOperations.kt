@@ -1,5 +1,7 @@
 package com.sadbytes.razorpaycustomui.upiturbo
 
+import android.app.Activity
+import android.content.Intent
 import com.sadbytes.razorpaycustomui.dispatch.OperationHandler
 import com.sadbytes.razorpaycustomui.dispatch.OperationPayload
 import com.sadbytes.razorpaycustomui.host.NativeAdapterError
@@ -12,7 +14,6 @@ import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationException
 import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationTimeoutScheduler
 import com.sadbytes.razorpaycustomui.lifecycle.Settlement
 import com.sadbytes.razorpaycustomui.lifecycle.TimedOperation
-import com.sadbytes.razorpaycustomui.lifecycle.TimeoutCancellation
 import com.sadbytes.razorpaycustomui.payments.adapterPaymentFailure
 import com.sadbytes.razorpaycustomui.payments.paymentSuccessEnvelope
 import com.sadbytes.razorpaycustomui.sdk.PaymentCallbackData
@@ -25,9 +26,13 @@ class UpiTurboOperations(
   private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) {
   private val lock = Any()
+  private val adapterLifecycleLock = Any()
   private var initialized = false
   private var pending: TimedOperation? = null
-  private var destroyed = false
+  private var hostAvailable = false
+  private var activityAttached = false
+  private var hostGeneration = 0L
+  private var invalidated = false
   private var adapterDestroyed = false
 
   fun handlers(): Map<String, OperationHandler> = mapOf(
@@ -43,23 +48,107 @@ class UpiTurboOperations(
     OPERATION_DESTROY to OperationHandler(::destroy),
   )
 
+  fun onHostResumed(activity: Activity) {
+    val generation = synchronized(lock) {
+      if (invalidated) return
+      hostGeneration += 1
+      hostGeneration
+    }
+
+    synchronized(adapterLifecycleLock) {
+      val shouldAttach = synchronized(lock) {
+        !invalidated && hostGeneration == generation
+      }
+      if (!shouldAttach) return
+
+      val attached = try {
+        adapter?.attachActivity(activity)
+        true
+      } catch (_: Exception) {
+        false
+      }
+      val kept = synchronized(lock) {
+        if (invalidated || hostGeneration != generation) {
+          false
+        } else {
+          hostAvailable = attached
+          activityAttached = attached && adapter != null
+          true
+        }
+      }
+      if (adapter != null && (!attached || !kept)) adapter.detachActivitySafely()
+    }
+  }
+
   fun onHostDestroyed() {
+    var shouldDetach = false
     val active = synchronized(lock) {
-      destroyed = true
-      initialized = false
+      if (!invalidated) {
+        hostGeneration += 1
+        hostAvailable = false
+        initialized = false
+        shouldDetach = activityAttached
+        activityAttached = false
+      }
       pending.also { pending = null }
     }
     active?.reject(unavailable())
-    destroyAdapterOnce()
+    if (shouldDetach) {
+      synchronized(adapterLifecycleLock) {
+        adapter?.detachActivitySafely()
+      }
+    }
   }
 
   fun invalidate() {
-    onHostDestroyed()
+    var shouldDetach = false
+    var shouldDestroy = false
+    val active = synchronized(lock) {
+      if (!invalidated) {
+        invalidated = true
+        hostGeneration += 1
+        hostAvailable = false
+        initialized = false
+        shouldDetach = activityAttached
+        activityAttached = false
+        shouldDestroy = true
+      }
+      pending.also { pending = null }
+    }
+    active?.reject(unavailable())
+    synchronized(adapterLifecycleLock) {
+      if (shouldDetach) adapter?.detachActivitySafely()
+      if (shouldDestroy) destroyAdapterOnce()
+    }
+  }
+
+  fun onActivityResult(
+    activity: Activity,
+    requestCode: Int,
+    resultCode: Int,
+    data: Intent?,
+  ) {
+    val generation = synchronized(lock) {
+      if (!hostAvailable || invalidated) return
+      hostGeneration
+    }
+    synchronized(adapterLifecycleLock) {
+      val shouldForward = synchronized(lock) {
+        hostAvailable && !invalidated && hostGeneration == generation
+      }
+      if (shouldForward) {
+        try {
+          adapter?.onActivityResult(activity, requestCode, resultCode, data)
+        } catch (_: Exception) {
+          // Result forwarding cannot fail another native Activity listener.
+        }
+      }
+    }
   }
 
   private fun initialize(payload: JSONObject, settlement: Settlement) {
     val current = adapter ?: throw unavailableException()
-    if (isDestroyed()) throw unavailableException()
+    if (!isAvailable()) throw unavailableException()
     rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
     OperationPayload.requireNonBlankString(payload, "keyId")
     val token = OperationPayload.requireNonBlankString(payload, "sessionToken")
@@ -77,7 +166,7 @@ class UpiTurboOperations(
 
   private fun updateSession(payload: JSONObject, settlement: Settlement) {
     val current = adapter ?: throw unavailableException()
-    if (isDestroyed()) throw unavailableException()
+    if (!isAvailable()) throw unavailableException()
     rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
     OperationPayload.requireNonBlankString(payload, "keyId")
     val token = OperationPayload.requireNonBlankString(payload, "sessionToken")
@@ -111,7 +200,7 @@ class UpiTurboOperations(
 
   private fun balance(payload: JSONObject, settlement: Settlement) {
     val current = adapter ?: throw unavailableException()
-    if (isDestroyed()) throw unavailableException()
+    if (!isAvailable()) throw unavailableException()
     rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
     if (payload.has("action")) throw invalidArgument()
     OperationPayload.requireNonBlankString(payload, "keyId")
@@ -180,7 +269,7 @@ class UpiTurboOperations(
     call: UpiTurboHostAdapter.(String, JSONObject, NativeJsonResultCallback) -> Unit,
   ) {
     val current = adapter ?: throw unavailableException()
-    if (isDestroyed()) throw unavailableException()
+    if (!isAvailable()) throw unavailableException()
     rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
     OperationPayload.requireNonBlankString(payload, "keyId")
     val action = requireAction(payload, requiredFieldsByAction)
@@ -197,7 +286,7 @@ class UpiTurboOperations(
 
   private fun submitPayment(payload: JSONObject, settlement: Settlement) {
     val current = adapter ?: throw unavailableException()
-    if (isDestroyed()) throw unavailableException()
+    if (!isAvailable()) throw unavailableException()
     rejectUnsupportedEnvelopeFields(payload, allowOptions = true)
     OperationPayload.requireNonBlankString(payload, "keyId")
     val options = OperationPayload.requireObject(payload, "options")
@@ -227,7 +316,7 @@ class UpiTurboOperations(
   private fun clear(payload: JSONObject, settlement: Settlement) {
     requireNonBlankKeyOnly(payload)
     val current = adapter ?: throw unavailableException()
-    if (isDestroyed()) throw unavailableException()
+    if (!isAvailable()) throw unavailableException()
     val operation = begin(settlement, requiresInitialized = true)
 
     try {
@@ -242,13 +331,21 @@ class UpiTurboOperations(
   private fun destroy(payload: JSONObject, settlement: Settlement) {
     requireNonBlankKeyOnly(payload)
     adapter ?: throw unavailableException()
+    var shouldDetach = false
     synchronized(lock) {
-      if (destroyed) throw unavailableException()
+      if (invalidated || !hostAvailable) throw unavailableException()
       if (pending != null) throw busy()
-      destroyed = true
+      invalidated = true
+      hostGeneration += 1
+      hostAvailable = false
       initialized = false
+      shouldDetach = activityAttached
+      activityAttached = false
     }
-    destroyAdapterOnce()
+    synchronized(adapterLifecycleLock) {
+      if (shouldDetach) adapter.detachActivitySafely()
+      destroyAdapterOnce()
+    }
     settlement.resolve(JSONObject().put("success", true).toString())
   }
 
@@ -257,20 +354,13 @@ class UpiTurboOperations(
     requiresInitialized: Boolean,
     initialize: Boolean = false,
   ): TimedOperation = synchronized(lock) {
-    if (destroyed) throw unavailableException()
+    if (invalidated || !hostAvailable) throw unavailableException()
     if (pending != null) throw busy()
     if (requiresInitialized && !initialized) throw invalidState()
     if (initialize && initialized) throw invalidState()
     TimedOperation(
       settlement,
-      timeoutScheduler.withTimeoutCleanup {
-        synchronized(lock) {
-          destroyed = true
-          initialized = false
-          pending = null
-        }
-        destroyAdapterOnce()
-      },
+      timeoutScheduler,
       timeoutMillis,
       onFinished = {
         synchronized(lock) {
@@ -364,7 +454,7 @@ class UpiTurboOperations(
 
   private fun unavailableException() = NativeOperationException(unavailable())
 
-  private fun isDestroyed(): Boolean = synchronized(lock) { destroyed }
+  private fun isAvailable(): Boolean = synchronized(lock) { hostAvailable && !invalidated }
 
   private fun unavailable() = NativeError(
     code = "E_UNAVAILABLE",
@@ -438,19 +528,18 @@ private fun filterPublicUpiTurboData(data: JSONObject): JSONObject = JSONObject(
   }
 }
 
-private fun NativeOperationTimeoutScheduler.withTimeoutCleanup(
-  cleanup: () -> Unit,
-) = NativeOperationTimeoutScheduler { delayMillis, action ->
-  schedule(delayMillis) {
-    cleanup()
-    action()
-  }
-}
-
 private fun UpiTurboHostAdapter.destroySafely() {
   try {
     destroy()
   } catch (_: Exception) {
     // Host adapters may wrap optional gated SDKs; teardown still clears bridge state.
+  }
+}
+
+private fun UpiTurboHostAdapter.detachActivitySafely() {
+  try {
+    detachActivity()
+  } catch (_: Exception) {
+    // The bridge still releases its Activity reference if adapter cleanup fails.
   }
 }

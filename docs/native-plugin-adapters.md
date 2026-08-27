@@ -25,9 +25,9 @@ matrix passes.
 - Map user cancellation to `E_CANCELLED`. Use `E_PAYMENT_FAILED` for a terminal
   payment failure and `E_SDK` for plugin or integration failure.
 - Do not fall back to hosted Checkout when a plugin is missing.
-- Treat bridge invalidation as cancellation of bridge-owned work. The
-  application owns adapter registration. Explicit unregistration owns final
-  adapter destruction.
+- Treat Activity destruction as temporary host loss. Drop the Activity
+  reference and stop host-bound work, then accept a later Activity attachment.
+  Bridge invalidation and explicit UPI Turbo destruction are terminal.
 
 ## Android registration
 
@@ -57,11 +57,29 @@ override fun onCreate() {
 plugin session for one bridge and implements initialization, session updates,
 accounts, balance, PIN, TPV, mandates, payment, clear, and destroy.
 
+Both interfaces can receive the current Activity through `attachActivity`,
+release it through `detachActivity`, and receive Activity results through
+`onActivityResult`. The package attaches an Activity that already exists when
+the React Native module starts, detaches it when that host is destroyed, and
+attaches the replacement on resume. Do not keep an Activity after
+`detachActivity`. Activity-dependent operations reject `E_UNAVAILABLE` until
+an Activity attaches successfully.
+
+Amazon Pay receives the public Razorpay key through
+`pay(keyId, options, callback)`. The older `pay(options, callback)` method stays
+available for source compatibility, and the default overload delegates to it.
+New adapters should override the keyed overload and keep the key in memory only
+for the active SDK call.
+
 The factory must return new bridge-owned adapter instances. Do not return one
-mutable process-global UPI Turbo session. The package calls `destroy()` once
-when the bridge or host ends. `RazorpayCustomUIHostRegistry.clear()` removes the
-factory for future bridges; the application remains responsible for any
-resources outside returned adapter instances.
+mutable process-global UPI Turbo session. Activity destruction rejects pending
+work but does not destroy the adapter. UPI Turbo must be initialized again
+after the replacement Activity attaches. A timeout also leaves the adapter
+available for a clean retry. The package calls `destroy()` once when the bridge
+invalidates or JavaScript explicitly destroys UPI Turbo.
+`RazorpayCustomUIHostRegistry.clear()` removes the factory for future bridges;
+the application remains responsible for resources outside returned adapter
+instances.
 
 ## iOS registration
 

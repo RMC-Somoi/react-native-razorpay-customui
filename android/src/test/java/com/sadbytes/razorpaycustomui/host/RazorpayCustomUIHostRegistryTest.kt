@@ -1,12 +1,37 @@
 package com.sadbytes.razorpaycustomui.host
 
 import android.content.Context
-import org.junit.Assert.assertSame
+import com.sadbytes.razorpaycustomui.sdk.PaymentCallbackData
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.mockito.Mockito.mock
 
 class RazorpayCustomUIHostRegistryTest {
+  @Test
+  fun `keyed Amazon Pay overload delegates to existing adapter implementations`() {
+    var calls = 0
+    val adapter = object : AmazonPayHostAdapter {
+      override fun pay(options: JSONObject, callback: NativePaymentResultCallback) {
+        calls += 1
+      }
+    }
+
+    adapter.pay(
+      "rzp_test_key",
+      JSONObject(),
+      object : NativePaymentResultCallback {
+        override fun onSuccess(data: PaymentCallbackData) = Unit
+
+        override fun onFailure(error: NativeAdapterError) = Unit
+      },
+    )
+
+    assertEquals(1, calls)
+  }
+
   @Test
   fun `registry snapshots adapters so replacement does not disturb active bridge`() {
     val context = mock(Context::class.java)

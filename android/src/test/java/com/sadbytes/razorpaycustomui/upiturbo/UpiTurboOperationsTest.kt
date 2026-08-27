@@ -1,5 +1,7 @@
 package com.sadbytes.razorpaycustomui.upiturbo
 
+import android.app.Activity
+import android.content.Intent
 import com.sadbytes.razorpaycustomui.dispatch.OperationDispatcher
 import com.sadbytes.razorpaycustomui.dispatch.RecordingTarget
 import com.sadbytes.razorpaycustomui.host.NativeAdapterError
@@ -15,9 +17,11 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
+import org.mockito.Mockito.mock
 
 class UpiTurboOperationsTest {
   @Test
@@ -29,6 +33,26 @@ class UpiTurboOperationsTest {
     )
 
     assertEquals("E_UNAVAILABLE", target.error?.code)
+  }
+
+  @Test
+  fun `initialize stays unavailable until an Activity attaches`() {
+    val adapter = FakeUpiTurboAdapter()
+    val operations = UpiTurboOperations(
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+    val target = RecordingTarget()
+
+    OperationDispatcher(operations.handlers()).dispatchWithKey(
+      UpiTurboOperations.OPERATION_INITIALIZE,
+      """{"sessionToken":"session_token"}""",
+      target,
+    )
+
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertEquals(0, adapter.callCount)
   }
 
   @Test
@@ -235,24 +259,28 @@ class UpiTurboOperationsTest {
     val concurrent = RecordingTarget()
     dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_ACCOUNTS, """{"action":"getLinked"}""", concurrent)
 
+    val oldCallback = adapter.jsonCallback
     scheduler.fire()
-    adapter.jsonCallback?.onSuccess(JSONObject("""{"late":true}"""))
     val afterTimeout = RecordingTarget()
     dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_INITIALIZE, """{"sessionToken":"session_token_2"}""", afterTimeout)
+    oldCallback?.onSuccess(JSONObject("""{"late":true}"""))
 
     assertEquals("E_BUSY", concurrent.error?.code)
     assertEquals("E_SDK", initialize.error?.code)
-    assertEquals("E_UNAVAILABLE", afterTimeout.error?.code)
+    assertEquals(true, JSONObject(afterTimeout.value!!).getBoolean("success"))
     assertEquals(1, initialize.settlementCount)
-    assertEquals(1, adapter.destroyCount)
+    assertEquals(1, afterTimeout.settlementCount)
+    assertEquals(0, adapter.destroyCount)
   }
 
   @Test
   fun `update session clear destroy and teardown state rules`() {
+    val activity = mock(Activity::class.java)
     val scheduler = FakeTimeoutScheduler()
     val adapter = FakeUpiTurboAdapter()
     val operations = UpiTurboOperations(adapter, scheduler, InteractiveOperationCoordinator())
     val dispatcher = OperationDispatcher(operations.handlers())
+    operations.onHostResumed(activity)
     val initialize = RecordingTarget()
     dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_INITIALIZE, """{"sessionToken":"session_token"}""", initialize)
     val update = RecordingTarget()
@@ -273,6 +301,9 @@ class UpiTurboOperationsTest {
     dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_DESTROY, """{"keyId":"rzp_test_key"}""", duplicateDestroy)
     val invalidClear = RecordingTarget()
     dispatcher.dispatch(UpiTurboOperations.OPERATION_CLEAR, "{}", invalidClear)
+    operations.onHostDestroyed()
+    operations.invalidate()
+    operations.onHostResumed(mock(Activity::class.java))
 
     assertEquals("updated_token", adapter.updatedToken)
     assertEquals(true, JSONObject(clear.value!!).getBoolean("success"))
@@ -285,6 +316,8 @@ class UpiTurboOperationsTest {
     assertEquals("E_INVALID_ARGUMENT", invalidClear.error?.code)
     assertEquals(1, adapter.clearCount)
     assertEquals(1, adapter.destroyCount)
+    assertEquals(1, adapter.detachCount)
+    assertEquals(1, adapter.attachedActivities.size)
   }
 
   @Test
@@ -344,7 +377,10 @@ class UpiTurboOperationsTest {
   }
 
   @Test
-  fun `host teardown rejects pending unavailable and destroys adapter`() {
+  fun `host teardown permits reinitialization on a recreated Activity`() {
+    val firstActivity = mock(Activity::class.java)
+    val secondActivity = mock(Activity::class.java)
+    val resultData = mock(Intent::class.java)
     val adapter = FakeUpiTurboAdapter().apply { holdNextJson = true }
     val operations = UpiTurboOperations(
       adapter,
@@ -352,19 +388,92 @@ class UpiTurboOperationsTest {
       InteractiveOperationCoordinator(),
     )
     val dispatcher = OperationDispatcher(operations.handlers())
+    operations.onHostResumed(firstActivity)
     val target = RecordingTarget()
     dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_INITIALIZE, """{"sessionToken":"session_token"}""", target)
+    val oldCallback = adapter.jsonCallback
 
     operations.onHostDestroyed()
-    operations.invalidate()
-    adapter.jsonCallback?.onSuccess(JSONObject("""{"late":true}"""))
-    val afterTeardown = RecordingTarget()
-    dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_INITIALIZE, """{"sessionToken":"session_token_2"}""", afterTeardown)
+    operations.onHostDestroyed()
+    val beforeResume = RecordingTarget()
+    dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_INITIALIZE, """{"sessionToken":"session_token_2"}""", beforeResume)
+    operations.onHostResumed(secondActivity)
+    operations.onActivityResult(secondActivity, 51, 52, resultData)
+    val afterResume = RecordingTarget()
+    dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_INITIALIZE, """{"sessionToken":"session_token_3"}""", afterResume)
+    oldCallback?.onSuccess(JSONObject("""{"late":true}"""))
 
     assertEquals("E_UNAVAILABLE", target.error?.code)
-    assertEquals("E_UNAVAILABLE", afterTeardown.error?.code)
+    assertEquals("E_UNAVAILABLE", beforeResume.error?.code)
+    assertEquals(true, JSONObject(afterResume.value!!).getBoolean("success"))
     assertEquals(1, target.settlementCount)
+    assertEquals(listOf(firstActivity, secondActivity), adapter.attachedActivities)
+    assertEquals(1, adapter.detachCount)
+    assertEquals(1, adapter.activityResultCount)
+    assertSame(secondActivity, adapter.resultActivity)
+    assertSame(resultData, adapter.resultData)
+    assertEquals(0, adapter.destroyCount)
+  }
+
+  @Test
+  fun `bridge invalidation rejects pending and destroys the adapter once`() {
+    val activity = mock(Activity::class.java)
+    val adapter = FakeUpiTurboAdapter().apply { holdNextJson = true }
+    val operations = UpiTurboOperations(
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+    val dispatcher = OperationDispatcher(operations.handlers())
+    operations.onHostResumed(activity)
+    val pending = RecordingTarget()
+    dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_INITIALIZE, """{"sessionToken":"session_token"}""", pending)
+    val oldCallback = adapter.jsonCallback
+
+    operations.invalidate()
+    operations.invalidate()
+    operations.onHostResumed(mock(Activity::class.java))
+    operations.onActivityResult(activity, 1, 2, null)
+    oldCallback?.onSuccess(JSONObject("""{"late":true}"""))
+    val afterInvalidate = RecordingTarget()
+    dispatcher.dispatchWithKey(
+      UpiTurboOperations.OPERATION_INITIALIZE,
+      """{"sessionToken":"session_token_2"}""",
+      afterInvalidate,
+    )
+
+    assertEquals("E_UNAVAILABLE", pending.error?.code)
+    assertEquals(1, pending.settlementCount)
+    assertEquals("E_UNAVAILABLE", afterInvalidate.error?.code)
+    assertEquals(1, adapter.attachedActivities.size)
+    assertEquals(1, adapter.detachCount)
+    assertEquals(0, adapter.activityResultCount)
     assertEquals(1, adapter.destroyCount)
+  }
+
+  @Test
+  fun `UPI Turbo detaches a stale Activity when host loss wins during attach`() {
+    val activity = mock(Activity::class.java)
+    val adapter = FakeUpiTurboAdapter()
+    lateinit var operations: UpiTurboOperations
+    adapter.onAttach = { operations.onHostDestroyed() }
+    operations = UpiTurboOperations(
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+
+    operations.onHostResumed(activity)
+    val unavailable = RecordingTarget()
+    OperationDispatcher(operations.handlers()).dispatchWithKey(
+      UpiTurboOperations.OPERATION_INITIALIZE,
+      """{"sessionToken":"session_token"}""",
+      unavailable,
+    )
+
+    assertEquals("E_UNAVAILABLE", unavailable.error?.code)
+    assertEquals(1, adapter.detachCount)
+    assertEquals(0, adapter.destroyCount)
   }
 
   @Test
@@ -384,6 +493,7 @@ class UpiTurboOperationsTest {
     val coordinator = InteractiveOperationCoordinator()
     val adapter = FakeUpiTurboAdapter()
     val operations = UpiTurboOperations(adapter, FakeTimeoutScheduler(), interactiveOperations = coordinator)
+    operations.onHostResumed(mock(Activity::class.java))
     val dispatcher = OperationDispatcher(operations.handlers())
     val initialized = RecordingTarget()
     dispatcher.dispatchWithKey(UpiTurboOperations.OPERATION_INITIALIZE, """{"sessionToken":"session_token"}""", initialized)
@@ -407,6 +517,7 @@ class UpiTurboOperationsTest {
       val scheduler = FakeTimeoutScheduler()
       val adapter = FakeUpiTurboAdapter()
       val operations = UpiTurboOperations(adapter, scheduler, interactiveOperations = coordinator)
+      operations.onHostResumed(mock(Activity::class.java))
       val dispatcher = OperationDispatcher(operations.handlers())
       dispatcher.dispatchWithKey(
         UpiTurboOperations.OPERATION_INITIALIZE,
@@ -447,9 +558,11 @@ class UpiTurboOperationsTest {
   private fun dispatcher(
     adapter: UpiTurboHostAdapter?,
     scheduler: FakeTimeoutScheduler,
-  ): OperationDispatcher = OperationDispatcher(
-    UpiTurboOperations(adapter, scheduler, InteractiveOperationCoordinator()).handlers(),
-  )
+  ): OperationDispatcher {
+    val operations = UpiTurboOperations(adapter, scheduler, InteractiveOperationCoordinator())
+    operations.onHostResumed(mock(Activity::class.java))
+    return OperationDispatcher(operations.handlers())
+  }
 }
 
 @RunWith(Parameterized::class)
@@ -466,13 +579,13 @@ class UpiTurboRequestValidationTest(
       holdPayment = operation == UpiTurboOperations.OPERATION_PAYMENT_SUBMIT
     }
     val interactiveOperations = InteractiveOperationCoordinator()
-    val dispatcher = OperationDispatcher(
-      UpiTurboOperations(
-        adapter,
-        FakeTimeoutScheduler(),
-        interactiveOperations,
-      ).handlers(),
+    val operations = UpiTurboOperations(
+      adapter,
+      FakeTimeoutScheduler(),
+      interactiveOperations,
     )
+    operations.onHostResumed(mock(Activity::class.java))
+    val dispatcher = OperationDispatcher(operations.handlers())
 
     if (initializeFirst) {
       dispatcher.dispatch(
@@ -607,9 +720,13 @@ private class TurboBridge(
   private val adapter: UpiTurboHostAdapter?,
   scheduler: FakeTimeoutScheduler = FakeTimeoutScheduler(),
 ) {
-  private val dispatcher = OperationDispatcher(
-    UpiTurboOperations(adapter, scheduler, InteractiveOperationCoordinator()).handlers(),
-  )
+  private val operations = UpiTurboOperations(adapter, scheduler, InteractiveOperationCoordinator())
+  private val dispatcher: OperationDispatcher
+
+  init {
+    operations.onHostResumed(mock(Activity::class.java))
+    dispatcher = OperationDispatcher(operations.handlers())
+  }
 
   fun dispatch(
     ignoredAdapter: UpiTurboHostAdapter?,
@@ -651,6 +768,32 @@ private class FakeUpiTurboAdapter : UpiTurboHostAdapter {
   var clearCount = 0
   var destroyCount = 0
   var callCount = 0
+  val attachedActivities = mutableListOf<Activity>()
+  var detachCount = 0
+  var activityResultCount = 0
+  var resultActivity: Activity? = null
+  var resultData: Intent? = null
+  var onAttach: (() -> Unit)? = null
+
+  override fun attachActivity(activity: Activity) {
+    attachedActivities += activity
+    onAttach?.invoke()
+  }
+
+  override fun detachActivity() {
+    detachCount += 1
+  }
+
+  override fun onActivityResult(
+    activity: Activity,
+    requestCode: Int,
+    resultCode: Int,
+    data: Intent?,
+  ) {
+    activityResultCount += 1
+    resultActivity = activity
+    resultData = data
+  }
 
   override fun initialize(token: String, options: JSONObject, callback: NativeJsonResultCallback) {
     callCount += 1

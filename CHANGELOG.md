@@ -25,6 +25,10 @@
 - Add host-adapter-gated Amazon Pay and UPI Turbo contracts. Missing native
   plugin registration rejects `E_UNAVAILABLE`; the package does not add
   unpinned plugin dependencies or fall back to hosted Checkout.
+- Rebind Android host adapters after Activity recreation, forward Activity
+  results and Amazon Pay key IDs, and keep adapters reusable after operation
+  timeouts. Only explicit UPI Turbo destruction or bridge invalidation now
+  destroys bridge-owned adapters.
 - Implement the complete native card OTP lifecycle on both platforms, including
   explicit flow state, per-invocation callback identity, cancellation, resend,
   redirect, terminal settlement, and stale-callback rejection.

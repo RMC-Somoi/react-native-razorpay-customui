@@ -90,6 +90,7 @@ class RazorpayCustomUIModule(reactContext: ReactApplicationContext) :
   init {
     reactContext.addLifecycleEventListener(this)
     reactContext.addActivityEventListener(this)
+    attachCurrentActivity()
   }
 
   override fun invoke(operation: String, payloadJson: String, promise: Promise) {
@@ -98,7 +99,9 @@ class RazorpayCustomUIModule(reactContext: ReactApplicationContext) :
     }
   }
 
-  override fun onHostResume() = Unit
+  override fun onHostResume() {
+    attachCurrentActivity()
+  }
 
   override fun onHostPause() = Unit
 
@@ -124,7 +127,12 @@ class RazorpayCustomUIModule(reactContext: ReactApplicationContext) :
     resultCode: Int,
     data: Intent?,
   ) {
-    sdkOwner.onActivityResult(requestCode, resultCode, data)
+    try {
+      sdkOwner.onActivityResult(requestCode, resultCode, data)
+    } finally {
+      walletOperations.onActivityResult(activity, requestCode, resultCode, data)
+      upiTurboOperations.onActivityResult(activity, requestCode, resultCode, data)
+    }
   }
 
   override fun onNewIntent(intent: Intent) = Unit
@@ -135,7 +143,7 @@ class RazorpayCustomUIModule(reactContext: ReactApplicationContext) :
       reactApplicationContext.removeActivityEventListener(this)
       try {
         try {
-          walletOperations.onHostDestroyed()
+          walletOperations.invalidate()
         } finally {
           upiTurboOperations.invalidate()
         }
@@ -149,6 +157,12 @@ class RazorpayCustomUIModule(reactContext: ReactApplicationContext) :
         super.invalidate()
       }
     }
+  }
+
+  private fun attachCurrentActivity() {
+    val activity = reactApplicationContext.getCurrentActivity() ?: return
+    walletOperations.onHostResumed(activity)
+    upiTurboOperations.onHostResumed(activity)
   }
 
   companion object {

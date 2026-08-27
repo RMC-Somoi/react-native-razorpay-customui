@@ -1,6 +1,8 @@
 package com.sadbytes.razorpaycustomui.wallets
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import com.razorpay.BaseRazorpay
 import com.sadbytes.razorpaycustomui.dispatch.OperationHandler
 import com.sadbytes.razorpaycustomui.dispatch.OperationPayload
@@ -36,8 +38,12 @@ class WalletOperations(
   private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) {
   private val lock = Any()
+  private val adapterLifecycleLock = Any()
   private var pendingAmazonPay: TimedOperation? = null
-  private var destroyed = false
+  private var hostAvailable = false
+  private var activityAttached = false
+  private var hostGeneration = 0L
+  private var invalidated = false
   private var adapterDestroyed = false
 
   fun handlers(): Map<String, OperationHandler> = mapOf(
@@ -45,9 +51,49 @@ class WalletOperations(
     OPERATION_PAY_WITH_AMAZON_PAY to OperationHandler(::payWithAmazonPay),
   )
 
+  fun onHostResumed(activity: Activity) {
+    val generation = synchronized(lock) {
+      if (invalidated) return
+      hostGeneration += 1
+      hostGeneration
+    }
+
+    synchronized(adapterLifecycleLock) {
+      val shouldAttach = synchronized(lock) {
+        !invalidated && hostGeneration == generation
+      }
+      if (!shouldAttach) return
+
+      val attached = try {
+        amazonPayAdapter?.attachActivity(activity)
+        true
+      } catch (_: Exception) {
+        false
+      }
+      val kept = synchronized(lock) {
+        if (invalidated || hostGeneration != generation) {
+          false
+        } else {
+          hostAvailable = attached
+          activityAttached = attached && amazonPayAdapter != null
+          true
+        }
+      }
+      if (amazonPayAdapter != null && (!attached || !kept)) {
+        amazonPayAdapter.detachActivitySafely()
+      }
+    }
+  }
+
   fun onHostDestroyed() {
+    var shouldDetach = false
     val active = synchronized(lock) {
-      destroyed = true
+      if (!invalidated) {
+        hostGeneration += 1
+        hostAvailable = false
+        shouldDetach = activityAttached
+        activityAttached = false
+      }
       pendingAmazonPay.also { pendingAmazonPay = null }
     }
     active?.reject(
@@ -56,7 +102,61 @@ class WalletOperations(
         message = "Amazon Pay is unavailable because the Android host was destroyed.",
       ),
     )
-    destroyAdapterOnce()
+    if (shouldDetach) {
+      synchronized(adapterLifecycleLock) {
+        amazonPayAdapter?.detachActivitySafely()
+      }
+    }
+  }
+
+  fun onActivityResult(
+    activity: Activity,
+    requestCode: Int,
+    resultCode: Int,
+    data: Intent?,
+  ) {
+    val generation = synchronized(lock) {
+      if (!hostAvailable || invalidated) return
+      hostGeneration
+    }
+    synchronized(adapterLifecycleLock) {
+      val shouldForward = synchronized(lock) {
+        hostAvailable && !invalidated && hostGeneration == generation
+      }
+      if (shouldForward) {
+        try {
+          amazonPayAdapter?.onActivityResult(activity, requestCode, resultCode, data)
+        } catch (_: Exception) {
+          // Result forwarding cannot fail another native Activity listener.
+        }
+      }
+    }
+  }
+
+  fun invalidate() {
+    var shouldDetach = false
+    var shouldDestroy = false
+    val active = synchronized(lock) {
+      if (!invalidated) {
+        invalidated = true
+        hostGeneration += 1
+        hostAvailable = false
+        shouldDetach = activityAttached
+        activityAttached = false
+        shouldDestroy = true
+      }
+      pendingAmazonPay.also { pendingAmazonPay = null }
+    }
+    active?.reject(
+      NativeError(
+        code = "E_UNAVAILABLE",
+        message = "Amazon Pay is unavailable because the React Native bridge was invalidated.",
+      ),
+    )
+    synchronized(adapterLifecycleLock) {
+      if (shouldDetach) amazonPayAdapter?.detachActivitySafely()
+      if (shouldDestroy) destroyAdapterOnce()
+    }
   }
 
   private fun isCredInstalled(payload: JSONObject, settlement: Settlement) {
@@ -84,10 +184,11 @@ class WalletOperations(
   private fun payWithAmazonPay(payload: JSONObject, settlement: Settlement) {
     val adapter = amazonPayAdapter ?: throw unavailable("Amazon Pay")
     val scheduler = timeoutScheduler ?: throw unavailable("Amazon Pay")
+    val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     val options = OperationPayload.requireObject(payload, "options")
     if (!interactiveOperations.claim(settlement)) return
     val operation = synchronized(lock) {
-      if (destroyed) throw unavailable("Amazon Pay")
+      if (invalidated || !hostAvailable) throw unavailable("Amazon Pay")
       if (pendingAmazonPay != null) {
         throw NativeOperationException(
           NativeError(
@@ -98,13 +199,7 @@ class WalletOperations(
       }
       TimedOperation(
         settlement,
-        scheduler.withTerminalCleanup {
-          synchronized(lock) {
-            destroyed = true
-            pendingAmazonPay = null
-          }
-          destroyAdapterOnce()
-        },
+        scheduler,
         timeoutMillis,
         onFinished = {
           synchronized(lock) { pendingAmazonPay = null }
@@ -113,7 +208,7 @@ class WalletOperations(
     }
 
     try {
-      adapter.pay(JSONObject(options.toString()), object : NativePaymentResultCallback {
+      adapter.pay(keyId, JSONObject(options.toString()), object : NativePaymentResultCallback {
         override fun onSuccess(data: PaymentCallbackData) {
           val envelope = paymentSuccessEnvelope(data)
           if (envelope == null) {
@@ -174,11 +269,10 @@ class WalletOperations(
   }
 }
 
-private fun NativeOperationTimeoutScheduler.withTerminalCleanup(
-  cleanup: () -> Unit,
-) = NativeOperationTimeoutScheduler { delayMillis, action ->
-  schedule(delayMillis) {
-    cleanup()
-    action()
+private fun AmazonPayHostAdapter.detachActivitySafely() {
+  try {
+    detachActivity()
+  } catch (_: Exception) {
+    // The bridge still releases its Activity reference if adapter cleanup fails.
   }
 }

@@ -103,6 +103,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-gradle-
 
+      - name: Verify Razorpay SDK resolution
+        run: bun run test:android:sdk-resolution
+
       - name: Test native Android module
         run: |
           ./example/android/gradlew -p example/android :sadbytes_react-native-razorpay-customui:test

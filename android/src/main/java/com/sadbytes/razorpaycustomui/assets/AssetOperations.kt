@@ -39,21 +39,34 @@ class AssetOperations(
     keyId: String,
     lookup: (com.sadbytes.razorpaycustomui.sdk.RazorpaySdk) -> String?,
   ) {
-    val SDK = SDKOwner.acquireNonInteractive(keyId)
-    try {
-      val url = lookup(SDK)
-      settlement.resolve(JSONObject().put("url", url ?: JSONObject.NULL).toString())
-    } catch (_: Exception) {
-      settlement.reject(
-        NativeError(
-          code = "E_SDK",
-          message = "Razorpay could not return the requested asset.",
-        ),
-      )
-    } finally {
-      SDKOwner.releaseNonInteractiveSdk(SDK)
+    val lease = SDKOwner.acquireNonInteractive(keyId)
+    lease.executeSynchronously(
+      settlement,
+      invoke = { SDK ->
+        try {
+          AssetLookupResult(url = lookup(SDK))
+        } catch (_: Exception) {
+          AssetLookupResult(error = assetFailure())
+        }
+      },
+    ) { result ->
+      if (result.error != null) {
+        settlement.reject(result.error)
+      } else {
+        settlement.resolve(JSONObject().put("url", result.url ?: JSONObject.NULL).toString())
+      }
     }
   }
+
+  private fun assetFailure() = NativeError(
+    code = "E_SDK",
+    message = "Razorpay could not return the requested asset.",
+  )
+
+  private data class AssetLookupResult(
+    val url: String? = null,
+    val error: NativeError? = null,
+  )
 
   companion object {
     const val OPERATION_GET_BANK_LOGO = "assets.getBankLogo.v1"

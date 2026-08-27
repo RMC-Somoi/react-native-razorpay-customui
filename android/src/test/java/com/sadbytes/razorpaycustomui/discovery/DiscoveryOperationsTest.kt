@@ -161,14 +161,39 @@ class DiscoveryOperationsTest {
   }
 
   @Test
-  fun `late payment callback after host destruction cannot release SDK twice`() {
+  fun `host destruction rejects pending payment methods and fences late callback`() {
     val (owner, SDK, target) = pendingPaymentMethods()
 
     owner.onHostDestroyed()
+
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertNull(target.value)
+    assertEquals(1, target.settlementCount)
     assertEquals(1, SDK.releaseCount)
 
     SDK.paymentResult?.onSuccess("{}")
 
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertNull(target.value)
+    assertEquals(1, SDK.releaseCount)
+    assertEquals(1, target.settlementCount)
+  }
+
+  @Test
+  fun `invalidation rejects pending payment methods and fences late callback`() {
+    val (owner, SDK, target) = pendingPaymentMethods()
+
+    owner.invalidate()
+
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertNull(target.value)
+    assertEquals(1, target.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+
+    SDK.paymentResult?.onSuccess("{}")
+
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertNull(target.value)
     assertEquals(1, SDK.releaseCount)
     assertEquals(1, target.settlementCount)
   }

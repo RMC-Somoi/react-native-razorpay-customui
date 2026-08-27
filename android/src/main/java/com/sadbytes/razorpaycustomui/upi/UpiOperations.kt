@@ -6,7 +6,6 @@ import com.sadbytes.razorpaycustomui.lifecycle.NativeError
 import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationTimeoutScheduler
 import com.sadbytes.razorpaycustomui.lifecycle.RazorpaySdkOwner
 import com.sadbytes.razorpaycustomui.lifecycle.Settlement
-import com.sadbytes.razorpaycustomui.lifecycle.TimedOperation
 import com.sadbytes.razorpaycustomui.sdk.BooleanResult
 import com.sadbytes.razorpaycustomui.sdk.VpaValidationResult
 import org.json.JSONObject
@@ -24,57 +23,67 @@ class UpiOperations(
   private fun validateVpa(payload: JSONObject, settlement: Settlement) {
     val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     val vpa = OperationPayload.requireNonBlankString(payload, "vpa")
-    val SDK = SDKOwner.acquireNonInteractive(keyId)
-    val operation = TimedOperation(
+    val lease = SDKOwner.acquireNonInteractive(keyId)
+    val SDK = lease.sdk
+    val operation = lease.createTimedOperation(
       settlement,
       timeoutScheduler,
       timeoutMillis,
-      onFinished = { SDKOwner.releaseNonInteractiveSdk(SDK) },
-    )
+    ) ?: return
 
     try {
-      SDK.validateVpa(vpa, object : VpaValidationResult {
-        override fun onSuccess(data: JSONObject) {
-          val isValid = try {
-            isValidVpaResponse(data)
-          } catch (_: Exception) {
-            operation.reject(sdkFailure("validate the VPA"))
-            return
+      val invoked = lease.invokeSdk {
+        SDK.validateVpa(vpa, object : VpaValidationResult {
+          override fun onSuccess(data: JSONObject) {
+            lease.complete {
+              val isValid = try {
+                isValidVpaResponse(data)
+              } catch (_: Exception) {
+                operation.reject(sdkFailure("validate the VPA"))
+                return@complete
+              }
+              operation.resolve(
+                JSONObject()
+                  .put("isValid", isValid)
+                  .put("data", JSONObject().put("success", isValid))
+                  .toString(),
+              )
+            }
           }
-          operation.resolve(
-            JSONObject()
-              .put("isValid", isValid)
-              .put("data", JSONObject().put("success", isValid))
-              .toString(),
-          )
-        }
 
-        override fun onFailure() {
-          operation.reject(sdkFailure("validate the VPA"))
-        }
-      })
+          override fun onFailure() {
+            lease.complete { operation.reject(sdkFailure("validate the VPA")) }
+          }
+        })
+      }
+      if (!invoked) return
     } catch (_: Exception) {
-      operation.reject(sdkFailure("validate the VPA"))
+      lease.complete { operation.reject(sdkFailure("validate the VPA")) }
     }
   }
 
   private fun isUserRegisteredOnGPay(payload: JSONObject, settlement: Settlement) {
     val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     val mobileNumber = OperationPayload.requireNonBlankString(payload, "mobileNumber")
-    val SDK = SDKOwner.acquireNonInteractive(keyId)
-    val operation = TimedOperation(
+    val lease = SDKOwner.acquireNonInteractive(keyId)
+    val SDK = lease.sdk
+    val operation = lease.createTimedOperation(
       settlement,
       timeoutScheduler,
       timeoutMillis,
-      onFinished = { SDKOwner.releaseNonInteractiveSdk(SDK) },
-    )
+    ) ?: return
 
     try {
-      SDK.isUserRegisteredOnGPay(mobileNumber, BooleanResult { registered ->
-        operation.resolve(JSONObject().put("isRegistered", registered).toString())
-      })
+      val invoked = lease.invokeSdk {
+        SDK.isUserRegisteredOnGPay(mobileNumber, BooleanResult { registered ->
+          lease.complete {
+            operation.resolve(JSONObject().put("isRegistered", registered).toString())
+          }
+        })
+      }
+      if (!invoked) return
     } catch (_: Exception) {
-      operation.reject(sdkFailure("check GPay registration"))
+      lease.complete { operation.reject(sdkFailure("check GPay registration")) }
     }
   }
 

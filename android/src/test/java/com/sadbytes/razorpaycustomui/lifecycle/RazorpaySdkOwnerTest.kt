@@ -7,6 +7,8 @@ import com.sadbytes.razorpaycustomui.sdk.RazorpaySdkFactory
 import com.sadbytes.razorpaycustomui.sdk.CardValidationResult
 import com.sadbytes.razorpaycustomui.sdk.PaymentMethodsResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -69,21 +71,23 @@ class RazorpaySdkOwnerTest {
     val second = owner.acquireNonInteractive("rzp_test_second")
 
     assertEquals(2, factory.created.size)
-    assertEquals(emptyList<String>(), (first as FakeSdk).changedKeys)
-    assertEquals(emptyList<String>(), (second as FakeSdk).changedKeys)
+    assertEquals(emptyList<String>(), (first.sdk as FakeSdk).changedKeys)
+    assertEquals(emptyList<String>(), (second.sdk as FakeSdk).changedKeys)
   }
 
   @Test
   fun `host destruction releases every pending non-interactive SDK exactly once`() {
     val factory = FakeSdkFactory()
     val owner = RazorpaySdkOwner({ activeActivity() }, factory)
-    val first = owner.acquireNonInteractive("rzp_test_first") as FakeSdk
-    val second = owner.acquireNonInteractive("rzp_test_second") as FakeSdk
+    val firstLease = owner.acquireNonInteractive("rzp_test_first")
+    val secondLease = owner.acquireNonInteractive("rzp_test_second")
+    val first = firstLease.sdk as FakeSdk
+    val second = secondLease.sdk as FakeSdk
 
     owner.onHostDestroyed()
     owner.onHostDestroyed()
-    owner.releaseNonInteractiveSdk(first)
-    owner.releaseNonInteractiveSdk(second)
+    firstLease.close()
+    secondLease.close()
 
     assertEquals(1, first.releaseCount)
     assertEquals(1, second.releaseCount)
@@ -94,12 +98,13 @@ class RazorpaySdkOwnerTest {
     var activity = activeActivity()
     val factory = FakeSdkFactory()
     val owner = RazorpaySdkOwner({ activity }, factory)
-    val first = owner.acquireNonInteractive("rzp_test_key") as FakeSdk
+    val first = owner.acquireNonInteractive("rzp_test_key").sdk as FakeSdk
 
     owner.onHostDestroyed()
     activity = activeActivity()
-    val second = owner.acquireNonInteractive("rzp_test_key") as FakeSdk
-    owner.releaseNonInteractiveSdk(second)
+    val secondLease = owner.acquireNonInteractive("rzp_test_key")
+    val second = secondLease.sdk as FakeSdk
+    secondLease.close()
 
     assertEquals(1, first.releaseCount)
     assertEquals(1, second.releaseCount)
@@ -110,8 +115,10 @@ class RazorpaySdkOwnerTest {
   fun `invalidation drains non-interactive SDKs and blocks later acquisition`() {
     val factory = FakeSdkFactory()
     val owner = RazorpaySdkOwner({ activeActivity() }, factory)
-    val first = owner.acquireNonInteractive("rzp_test_first") as FakeSdk
-    val second = owner.acquireNonInteractive("rzp_test_second") as FakeSdk
+    val firstLease = owner.acquireNonInteractive("rzp_test_first")
+    val secondLease = owner.acquireNonInteractive("rzp_test_second")
+    val first = firstLease.sdk as FakeSdk
+    val second = secondLease.sdk as FakeSdk
 
     owner.invalidate()
     owner.invalidate()
@@ -119,8 +126,8 @@ class RazorpaySdkOwnerTest {
     val error = assertThrows(NativeOperationException::class.java) {
       owner.acquireNonInteractive("rzp_test_third")
     }
-    owner.releaseNonInteractiveSdk(first)
-    owner.releaseNonInteractiveSdk(second)
+    firstLease.close()
+    secondLease.close()
 
     assertEquals("E_UNAVAILABLE", error.nativeError.code)
     assertEquals(1, first.releaseCount)
@@ -132,12 +139,185 @@ class RazorpaySdkOwnerTest {
   fun `one failed non-interactive release does not prevent draining the rest`() {
     val factory = FakeSdkFactory()
     val owner = RazorpaySdkOwner({ activeActivity() }, factory)
-    val first = owner.acquireNonInteractive("rzp_test_first") as FakeSdk
-    val second = owner.acquireNonInteractive("rzp_test_second") as FakeSdk
+    val first = owner.acquireNonInteractive("rzp_test_first").sdk as FakeSdk
+    val second = owner.acquireNonInteractive("rzp_test_second").sdk as FakeSdk
     first.throwOnRelease = true
 
     owner.invalidate()
 
+    assertEquals(1, first.releaseCount)
+    assertEquals(1, second.releaseCount)
+  }
+
+  @Test
+  fun `host loss before timed operation registration rejects immediately`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val lease = owner.acquireNonInteractive("rzp_test_key")
+    val SDK = lease.sdk as FakeSdk
+    val target = RecordingSettlementTarget()
+
+    owner.onHostDestroyed()
+    val operation = lease.createTimedOperation(
+      Settlement.once(target),
+      neverTimeoutScheduler(),
+      10_000L,
+    )
+    var sdkCalls = 0
+    if (operation != null) lease.invokeSdk { sdkCalls += 1 }
+
+    assertNull(operation)
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertEquals(1, target.settlementCount)
+    assertEquals(0, sdkCalls)
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `host destruction during timed operation construction prevents SDK invocation`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val lease = owner.acquireNonInteractive("rzp_test_key")
+    val SDK = lease.sdk as FakeSdk
+    val target = RecordingSettlementTarget()
+
+    val operation = lease.createTimedOperation(
+      Settlement.once(target),
+      NativeOperationTimeoutScheduler { _, _ ->
+        owner.onHostDestroyed()
+        TimeoutCancellation {}
+      },
+      10_000L,
+    )
+    var sdkCalls = 0
+    if (operation != null) lease.invokeSdk { sdkCalls += 1 }
+
+    assertNull(operation)
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertEquals(1, target.settlementCount)
+    assertEquals(0, sdkCalls)
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `synchronously firing scheduler prevents SDK invocation`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val lease = owner.acquireNonInteractive("rzp_test_key")
+    val SDK = lease.sdk as FakeSdk
+    val target = RecordingSettlementTarget()
+
+    val operation = lease.createTimedOperation(
+      Settlement.once(target),
+      NativeOperationTimeoutScheduler { _, action ->
+        action()
+        TimeoutCancellation {}
+      },
+      10_000L,
+    )
+    var sdkCalls = 0
+    val invoked = operation != null && lease.invokeSdk { sdkCalls += 1 }
+
+    assertEquals("E_SDK", target.error?.code)
+    assertEquals(1, target.settlementCount)
+    assertFalse(invoked)
+    assertEquals(0, sdkCalls)
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `scheduler failure closes non-interactive lease`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val lease = owner.acquireNonInteractive("rzp_test_key")
+    val SDK = lease.sdk as FakeSdk
+    val target = RecordingSettlementTarget()
+
+    assertThrows(IllegalStateException::class.java) {
+      lease.createTimedOperation(
+        Settlement.once(target),
+        NativeOperationTimeoutScheduler { _, action ->
+          action()
+          throw IllegalStateException("scheduler failed")
+        },
+        10_000L,
+      )
+    }
+    owner.onHostDestroyed()
+
+    assertEquals("E_SDK", target.error?.code)
+    assertEquals(1, target.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `synchronous completion cannot publish success after host destruction`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val lease = owner.acquireNonInteractive("rzp_test_key")
+    val SDK = lease.sdk as FakeSdk
+    val target = RecordingSettlementTarget()
+
+    lease.executeSynchronously(
+      Settlement.once(target),
+      invoke = {
+        owner.onHostDestroyed()
+        "late success"
+      },
+      settle = target::resolve,
+    )
+
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertNull(target.value)
+    assertEquals(1, target.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `synchronous completion is terminal before later host destruction`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val lease = owner.acquireNonInteractive("rzp_test_key")
+    val SDK = lease.sdk as FakeSdk
+    val target = RecordingSettlementTarget()
+
+    lease.executeSynchronously(
+      Settlement.once(target),
+      invoke = { "success" },
+      settle = target::resolve,
+    )
+    owner.onHostDestroyed()
+
+    assertEquals("success", target.value)
+    assertNull(target.error)
+    assertEquals(1, target.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `one failed cancellation does not prevent draining the rest`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val firstLease = owner.acquireNonInteractive("rzp_test_first")
+    val secondLease = owner.acquireNonInteractive("rzp_test_second")
+    val first = firstLease.sdk as FakeSdk
+    val second = secondLease.sdk as FakeSdk
+    val secondTarget = RecordingSettlementTarget()
+    firstLease.createTimedOperation(
+      Settlement.once(ThrowingSettlementTarget()),
+      neverTimeoutScheduler(),
+      10_000L,
+    )
+    secondLease.createTimedOperation(
+      Settlement.once(secondTarget),
+      neverTimeoutScheduler(),
+      10_000L,
+    )
+
+    owner.invalidate()
+
+    assertEquals("E_UNAVAILABLE", secondTarget.error?.code)
+    assertEquals(1, secondTarget.settlementCount)
     assertEquals(1, first.releaseCount)
     assertEquals(1, second.releaseCount)
   }
@@ -193,6 +373,34 @@ class RazorpaySdkOwnerTest {
   private fun activeActivity(): Activity = mock(Activity::class.java).also {
     `when`(it.isFinishing).thenReturn(false)
     `when`(it.isDestroyed).thenReturn(false)
+  }
+}
+
+private fun neverTimeoutScheduler() = NativeOperationTimeoutScheduler { _, _ ->
+  TimeoutCancellation {}
+}
+
+private class RecordingSettlementTarget : SettlementTarget {
+  var value: String? = null
+  var error: NativeError? = null
+  var settlementCount = 0
+
+  override fun resolve(value: String) {
+    this.value = value
+    settlementCount += 1
+  }
+
+  override fun reject(error: NativeError) {
+    this.error = error
+    settlementCount += 1
+  }
+}
+
+private class ThrowingSettlementTarget : SettlementTarget {
+  override fun resolve(value: String) = Unit
+
+  override fun reject(error: NativeError) {
+    throw IllegalStateException("settlement failed")
   }
 }
 

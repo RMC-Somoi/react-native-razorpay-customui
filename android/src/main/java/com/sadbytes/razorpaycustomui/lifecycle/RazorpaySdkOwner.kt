@@ -10,98 +10,202 @@ class RazorpaySdkOwner(
   private val currentActivity: () -> Activity?,
   private val sdkFactory: RazorpaySdkFactory,
 ) {
+  private val lock = Any()
   private var activity: Activity? = null
   private var sdk: RazorpaySdk? = null
-  private val nonInteractiveSdks = IdentityHashMap<RazorpaySdk, Unit>()
+  private val nonInteractiveLeases = IdentityHashMap<NonInteractiveSdkLease, Unit>()
+  private var lifecycleGeneration = 0L
   private var invalidated = false
 
-  @Synchronized
-  fun acquireNonInteractive(keyId: String): RazorpaySdk {
-    val host = requireActiveActivity()
-    return sdkFactory.createNonInteractive(host, keyId).also {
-      nonInteractiveSdks[it] = Unit
+  fun acquireNonInteractive(keyId: String): NonInteractiveSdkLease {
+    val host = requireHostSnapshot()
+    val created = sdkFactory.createNonInteractive(host.activity, keyId)
+    val lease = NonInteractiveSdkLease(created, this)
+    val hostIsActive = isActiveHost(host.activity)
+    val accepted = synchronized(lock) {
+      if (!invalidated && lifecycleGeneration == host.generation && hostIsActive) {
+        nonInteractiveLeases[lease] = Unit
+        true
+      } else {
+        false
+      }
     }
+    if (accepted) return lease
+
+    lease.releaseSdkSafely()
+    throw unavailableException()
   }
 
-  @Synchronized
   fun acquire(keyId: String): RazorpaySdk {
-    val host = requireActiveActivity()
+    while (true) {
+      val host = requireHostSnapshot()
+      var staleSdk: RazorpaySdk? = null
+      var lifecycleIsCurrent = true
+      val reusable = synchronized(lock) {
+        if (invalidated || lifecycleGeneration != host.generation) {
+          lifecycleIsCurrent = false
+          null
+        } else {
+          sdk?.takeIf { activity === host.activity } ?: run {
+            staleSdk = sdk
+            sdk = null
+            activity = null
+            null
+          }
+        }
+      }
+      if (!lifecycleIsCurrent) throw unavailableException()
 
-    val owned = sdk
-    if (owned != null && activity === host) {
-      owned.changeKeyId(keyId)
-      return owned
-    }
+      if (reusable != null) {
+        reusable.changeKeyId(keyId)
+        val stillOwned = synchronized(lock) {
+          !invalidated && lifecycleGeneration == host.generation && sdk === reusable
+        }
+        if (stillOwned) return reusable
+        throw unavailableException()
+      }
 
-    releaseOwnedSdk()
-    return sdkFactory.create(host, keyId).also {
-      activity = host
-      sdk = it
+      staleSdk?.releaseSafely()
+      val created = sdkFactory.create(host.activity, keyId)
+      val hostIsActive = isActiveHost(host.activity)
+      val installed = synchronized(lock) {
+        if (
+          !invalidated &&
+          lifecycleGeneration == host.generation &&
+          hostIsActive &&
+          sdk == null
+        ) {
+          activity = host.activity
+          sdk = created
+          true
+        } else {
+          false
+        }
+      }
+      if (installed) return created
+
+      created.releaseSafely()
+      lifecycleIsCurrent = synchronized(lock) {
+        !invalidated && lifecycleGeneration == host.generation
+      }
+      if (!lifecycleIsCurrent || !hostIsActive) throw unavailableException()
     }
   }
 
-  @Synchronized
   fun invalidate() {
-    invalidated = true
-    releaseOwnedSdk()
-    releaseAllNonInteractiveSdks()
+    val drain = synchronized(lock) {
+      invalidated = true
+      lifecycleGeneration += 1
+      drainLocked()
+    }
+    drain.finish()
   }
 
-  @Synchronized
   fun onHostDestroyed() {
-    releaseOwnedSdk()
-    releaseAllNonInteractiveSdks()
+    val drain = synchronized(lock) {
+      lifecycleGeneration += 1
+      drainLocked()
+    }
+    drain.finish()
   }
 
-  @Synchronized
   fun releaseInteractiveSdk() {
-    releaseOwnedSdk()
+    val owned = synchronized(lock) {
+      sdk.also {
+        sdk = null
+        activity = null
+      }
+    }
+    owned?.releaseSafely()
   }
 
-  @Synchronized
-  fun releaseNonInteractiveSdk(sdk: RazorpaySdk) {
-    if (nonInteractiveSdks.remove(sdk) == null) return
-    releaseSdkSafely(sdk)
-  }
-
-  @Synchronized
   fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-    sdk?.onActivityResult(requestCode, resultCode, data)
+    val owned = synchronized(lock) { sdk }
+    owned?.onActivityResult(requestCode, resultCode, data)
   }
 
-  private fun releaseOwnedSdk() {
-    val owned = sdk
+  internal fun claimNonInteractiveCompletion(lease: NonInteractiveSdkLease): Boolean =
+    synchronized(lock) {
+      if (nonInteractiveLeases.remove(lease) == null) {
+        false
+      } else {
+        lease.markCompletionClaimed()
+        true
+      }
+    }
+
+  internal fun releaseNonInteractiveLease(lease: NonInteractiveSdkLease) {
+    val removed = synchronized(lock) {
+      if (nonInteractiveLeases.remove(lease) == null) {
+        false
+      } else {
+        lease.markClosed()
+        true
+      }
+    }
+    if (removed) lease.releaseSdkSafely()
+  }
+
+  private fun requireHostSnapshot(): HostSnapshot {
+    val host = currentActivity()
+    val hostIsActive = host != null && !host.isFinishing && !host.isDestroyed
+    var unavailableDrain: OwnerDrain? = null
+    val snapshot = synchronized(lock) {
+      if (!invalidated && hostIsActive) {
+        HostSnapshot(host!!, lifecycleGeneration)
+      } else {
+        if (!invalidated) lifecycleGeneration += 1
+        unavailableDrain = drainLocked()
+        null
+      }
+    }
+    unavailableDrain?.finish()
+    return snapshot ?: throw unavailableException()
+  }
+
+  private fun isActiveHost(expected: Activity): Boolean {
+    return !expected.isFinishing && !expected.isDestroyed
+  }
+
+  private fun drainLocked(): OwnerDrain {
+    val ownedSdk = sdk
     sdk = null
     activity = null
-    owned?.let(::releaseSdkSafely)
+
+    val leases = nonInteractiveLeases.keys.toList()
+    nonInteractiveLeases.clear()
+    leases.forEach(NonInteractiveSdkLease::markHostUnavailable)
+    return OwnerDrain(ownedSdk, leases)
   }
 
-  private fun releaseAllNonInteractiveSdks() {
-    val owned = nonInteractiveSdks.keys.toList()
-    nonInteractiveSdks.clear()
-    owned.forEach(::releaseSdkSafely)
-  }
-
-  private fun releaseSdkSafely(sdk: RazorpaySdk) {
+  private fun RazorpaySdk.releaseSafely() {
     try {
-      sdk.release()
+      release()
     } catch (_: Exception) {
       // Ownership is still dropped if the SDK's best-effort reset fails.
     }
   }
 
-  private fun requireActiveActivity(): Activity {
-    val host = currentActivity()
-    if (invalidated || host == null || host.isFinishing || host.isDestroyed) {
-      releaseOwnedSdk()
-      releaseAllNonInteractiveSdks()
-      throw NativeOperationException(
-        NativeError(
-          code = "E_UNAVAILABLE",
-          message = "An active Android Activity is required.",
-        ),
-      )
+  private fun unavailableException() = NativeOperationException(
+    NativeError(
+      code = "E_UNAVAILABLE",
+      message = "An active Android Activity is required.",
+    ),
+  )
+
+  private data class HostSnapshot(
+    val activity: Activity,
+    val generation: Long,
+  )
+
+  private inner class OwnerDrain(
+    private val interactiveSdk: RazorpaySdk?,
+    private val leases: List<NonInteractiveSdkLease>,
+  ) {
+    fun finish() {
+      leases.forEach(NonInteractiveSdkLease::notifyHostUnavailable)
+      interactiveSdk?.releaseSafely()
+      leases.forEach(NonInteractiveSdkLease::releaseAfterHostUnavailable)
     }
-    return host
   }
 }

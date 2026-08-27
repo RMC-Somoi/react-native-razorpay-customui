@@ -7,7 +7,6 @@ import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationException
 import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationTimeoutScheduler
 import com.sadbytes.razorpaycustomui.lifecycle.RazorpaySdkOwner
 import com.sadbytes.razorpaycustomui.lifecycle.Settlement
-import com.sadbytes.razorpaycustomui.lifecycle.TimedOperation
 import com.sadbytes.razorpaycustomui.sdk.SubscriptionAmountResult
 import org.json.JSONObject
 
@@ -24,26 +23,31 @@ class SubscriptionOperations(
     val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     if (payload.has("options")) throw invalidArgument()
     val subscriptionId = OperationPayload.requireNonBlankString(payload, "subscriptionId")
-    val SDK = SDKOwner.acquireNonInteractive(keyId)
-    val operation = TimedOperation(
+    val lease = SDKOwner.acquireNonInteractive(keyId)
+    val SDK = lease.sdk
+    val operation = lease.createTimedOperation(
       settlement,
       timeoutScheduler,
       timeoutMillis,
-      onFinished = { SDKOwner.releaseNonInteractiveSdk(SDK) },
-    )
+    ) ?: return
 
     try {
-      SDK.getSubscriptionAmount(subscriptionId, object : SubscriptionAmountResult {
-        override fun onSuccess(amount: Long) {
-          operation.resolve(JSONObject().put("amount", amount.toString()).toString())
-        }
+      val invoked = lease.invokeSdk {
+        SDK.getSubscriptionAmount(subscriptionId, object : SubscriptionAmountResult {
+          override fun onSuccess(amount: Long) {
+            lease.complete {
+              operation.resolve(JSONObject().put("amount", amount.toString()).toString())
+            }
+          }
 
-        override fun onFailure() {
-          operation.reject(sdkFailure())
-        }
-      })
+          override fun onFailure() {
+            lease.complete { operation.reject(sdkFailure()) }
+          }
+        })
+      }
+      if (!invoked) return
     } catch (_: Exception) {
-      operation.reject(sdkFailure())
+      lease.complete { operation.reject(sdkFailure()) }
     }
   }
 

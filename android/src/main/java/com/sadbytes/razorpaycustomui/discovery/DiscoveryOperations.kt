@@ -64,34 +64,39 @@ class DiscoveryOperations(
 
   private fun getPaymentMethods(payload: JSONObject, settlement: Settlement) {
     val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
-    val SDK = SDKOwner.acquireNonInteractive(keyId)
+    val lease = SDKOwner.acquireNonInteractive(keyId)
+    val SDK = lease.sdk
     val options = JSONObject(payload.toString()).apply { remove("keyId") }
       .takeIf { it.length() > 0 }
-    val operation = TimedOperation(
+    val operation = lease.createTimedOperation(
       settlement,
       timeoutScheduler,
       timeoutMillis,
-      onFinished = { SDKOwner.releaseNonInteractiveSdk(SDK) },
-    )
+    ) ?: return
 
     try {
-      SDK.getPaymentMethods(options, object : PaymentMethodsResult {
-        override fun onSuccess(methodsJson: String) {
-          val json = try {
-            StrictJsonObjectParser.parse(methodsJson).toString()
-          } catch (_: Exception) {
-            operation.reject(sdkFailure("payment methods"))
-            return
+      val invoked = lease.invokeSdk {
+        SDK.getPaymentMethods(options, object : PaymentMethodsResult {
+          override fun onSuccess(methodsJson: String) {
+            lease.complete {
+              val json = try {
+                StrictJsonObjectParser.parse(methodsJson).toString()
+              } catch (_: Exception) {
+                operation.reject(sdkFailure("payment methods"))
+                return@complete
+              }
+              operation.resolve(json)
+            }
           }
-          operation.resolve(json)
-        }
 
-        override fun onFailure() {
-          operation.reject(sdkFailure("payment methods"))
-        }
-      })
+          override fun onFailure() {
+            lease.complete { operation.reject(sdkFailure("payment methods")) }
+          }
+        })
+      }
+      if (!invoked) return
     } catch (_: Exception) {
-      operation.reject(sdkFailure("payment methods"))
+      lease.complete { operation.reject(sdkFailure("payment methods")) }
     }
   }
 
@@ -127,15 +132,15 @@ class DiscoveryOperations(
   private fun validateCard(payload: JSONObject, settlement: Settlement) {
     val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     val cardNumber = OperationPayload.requireNonBlankString(payload, "cardNumber")
-    val SDK = SDKOwner.acquireNonInteractive(keyId)
-    try {
-      val validation = SDK.validateCard(cardNumber)
+    val lease = SDKOwner.acquireNonInteractive(keyId)
+    lease.executeSynchronously(
+      settlement,
+      invoke = { SDK -> SDK.validateCard(cardNumber) },
+    ) { validation ->
       val result = JSONObject().put("isValid", validation.isValid)
       validation.network?.let { result.put("network", it) }
       validation.expectedLength?.let { result.put("expectedLength", it) }
       settlement.resolve(result.toString())
-    } finally {
-      SDKOwner.releaseNonInteractiveSdk(SDK)
     }
   }
 

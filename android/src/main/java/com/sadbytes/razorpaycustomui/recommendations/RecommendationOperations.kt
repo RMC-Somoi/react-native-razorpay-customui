@@ -6,7 +6,6 @@ import com.sadbytes.razorpaycustomui.lifecycle.NativeError
 import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationTimeoutScheduler
 import com.sadbytes.razorpaycustomui.lifecycle.RazorpaySdkOwner
 import com.sadbytes.razorpaycustomui.lifecycle.Settlement
-import com.sadbytes.razorpaycustomui.lifecycle.TimedOperation
 import com.sadbytes.razorpaycustomui.sdk.JsonObjectResult
 import org.json.JSONObject
 
@@ -22,26 +21,31 @@ class RecommendationOperations(
   private fun getRecommendations(payload: JSONObject, settlement: Settlement) {
     val keyId = OperationPayload.requireNonBlankString(payload, "keyId")
     val options = OperationPayload.requireObject(payload, "options")
-    val SDK = SDKOwner.acquireNonInteractive(keyId)
-    val operation = TimedOperation(
+    val lease = SDKOwner.acquireNonInteractive(keyId)
+    val SDK = lease.sdk
+    val operation = lease.createTimedOperation(
       settlement,
       timeoutScheduler,
       timeoutMillis,
-      onFinished = { SDKOwner.releaseNonInteractiveSdk(SDK) },
-    )
+    ) ?: return
 
     try {
-      SDK.getRecommendedInstruments(JSONObject(options.toString()), object : JsonObjectResult {
-        override fun onSuccess(data: JSONObject) {
-          operation.resolve(JSONObject().put("data", JSONObject(data.toString())).toString())
-        }
+      val invoked = lease.invokeSdk {
+        SDK.getRecommendedInstruments(JSONObject(options.toString()), object : JsonObjectResult {
+          override fun onSuccess(data: JSONObject) {
+            lease.complete {
+              operation.resolve(JSONObject().put("data", JSONObject(data.toString())).toString())
+            }
+          }
 
-        override fun onFailure() {
-          operation.reject(sdkFailure())
-        }
-      })
+          override fun onFailure() {
+            lease.complete { operation.reject(sdkFailure()) }
+          }
+        })
+      }
+      if (!invoked) return
     } catch (_: Exception) {
-      operation.reject(sdkFailure())
+      lease.complete { operation.reject(sdkFailure()) }
     }
   }
 

@@ -11,6 +11,9 @@ class NonInteractiveSdkLease internal constructor(
   @Volatile
   private var state = State.ACTIVE
   private val invocationLock = Any()
+  private var invocationDepth = 0
+  private var pendingHostUnavailableCallback: (() -> Unit)? = null
+  private var pendingSdkRelease = false
   private val sdkReleased = AtomicBoolean(false)
   private val hostUnavailableCallback = AtomicReference<(() -> Unit)?>(null)
 
@@ -57,10 +60,33 @@ class NonInteractiveSdkLease internal constructor(
     return created
   }
 
-  fun invokeSdk(invoke: () -> Unit): Boolean = synchronized(invocationLock) {
-    if (state != State.ACTIVE) return@synchronized false
-    invoke()
-    true
+  fun invokeSdk(invoke: () -> Unit): Boolean {
+    var callbackAfterInvocation: (() -> Unit)? = null
+    var releaseAfterInvocation = false
+    try {
+      synchronized(invocationLock) {
+        if (state != State.ACTIVE) return false
+        invocationDepth += 1
+        try {
+          invoke()
+        } finally {
+          invocationDepth -= 1
+          if (invocationDepth == 0) {
+            callbackAfterInvocation = pendingHostUnavailableCallback
+            pendingHostUnavailableCallback = null
+            releaseAfterInvocation = pendingSdkRelease
+            pendingSdkRelease = false
+          }
+        }
+      }
+    } finally {
+      try {
+        callbackAfterInvocation?.invokeSafely()
+      } finally {
+        if (releaseAfterInvocation) releaseSdkSafely()
+      }
+    }
+    return true
   }
 
   fun complete(settle: () -> Unit): Boolean {
@@ -68,7 +94,7 @@ class NonInteractiveSdkLease internal constructor(
     try {
       settle()
     } finally {
-      releaseSdkSafely()
+      releaseAfterInvocation()
     }
     return true
   }
@@ -90,7 +116,7 @@ class NonInteractiveSdkLease internal constructor(
     try {
       settle(result!!.value)
     } finally {
-      releaseSdkSafely()
+      releaseAfterInvocation()
     }
   }
 
@@ -113,14 +139,20 @@ class NonInteractiveSdkLease internal constructor(
   }
 
   internal fun notifyHostUnavailable() {
-    hostUnavailableCallback.getAndSet(null)?.invokeSafely()
+    val callback = hostUnavailableCallback.getAndSet(null) ?: return
+    invokeHostUnavailableAfterInvocation(callback)
   }
 
-  internal fun releaseAfterHostUnavailable() {
-    synchronized(invocationLock) {
-      // Wait for an SDK call that won the race with host teardown to return.
+  internal fun releaseAfterInvocation() {
+    val releaseNow = synchronized(invocationLock) {
+      if (invocationDepth > 0) {
+        pendingSdkRelease = true
+        false
+      } else {
+        true
+      }
     }
-    releaseSdkSafely()
+    if (releaseNow) releaseSdkSafely()
   }
 
   internal fun releaseSdkSafely() {
@@ -137,7 +169,19 @@ class NonInteractiveSdkLease internal constructor(
     if (state == State.ACTIVE) return
 
     val registered = hostUnavailableCallback.getAndSet(null) ?: return
-    if (state == State.HOST_UNAVAILABLE) registered.invokeSafely()
+    if (state == State.HOST_UNAVAILABLE) invokeHostUnavailableAfterInvocation(registered)
+  }
+
+  private fun invokeHostUnavailableAfterInvocation(callback: () -> Unit) {
+    val invokeNow = synchronized(invocationLock) {
+      if (invocationDepth > 0) {
+        pendingHostUnavailableCallback = callback
+        false
+      } else {
+        true
+      }
+    }
+    if (invokeNow) callback.invokeSafely()
   }
 
   private fun (() -> Unit).invokeSafely() {

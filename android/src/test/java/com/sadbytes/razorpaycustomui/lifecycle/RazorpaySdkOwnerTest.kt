@@ -11,10 +11,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class RazorpaySdkOwnerTest {
   @Test
@@ -290,6 +293,115 @@ class RazorpaySdkOwnerTest {
 
     assertEquals("success", target.value)
     assertNull(target.error)
+    assertEquals(1, target.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `host destruction during nested SDK invocation waits for the outer invocation`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val lease = owner.acquireNonInteractive("rzp_test_key")
+    val SDK = lease.sdk as FakeSdk
+    val target = RecordingSettlementTarget()
+    lease.createTimedOperation(
+      Settlement.once(target),
+      neverTimeoutScheduler(),
+      10_000L,
+    )
+
+    val outerInvoked = lease.invokeSdk {
+      val innerInvoked = lease.invokeSdk {
+        owner.onHostDestroyed()
+
+        assertEquals(0, target.settlementCount)
+        assertEquals(0, SDK.releaseCount)
+      }
+
+      assertTrue(innerInvoked)
+      assertEquals(0, target.settlementCount)
+      assertEquals(0, SDK.releaseCount)
+    }
+
+    assertTrue(outerInvoked)
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertEquals(1, target.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `cross-thread host destruction defers cancellation until the SDK method returns`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val lease = owner.acquireNonInteractive("rzp_test_key")
+    val SDK = lease.sdk as FakeSdk
+    val target = RecordingSettlementTarget()
+    lease.createTimedOperation(
+      Settlement.once(target),
+      neverTimeoutScheduler(),
+      10_000L,
+    )
+    val sdkEntered = CountDownLatch(1)
+    val permitSdkReturn = CountDownLatch(1)
+    val invocationThread = Thread {
+      lease.invokeSdk {
+        sdkEntered.countDown()
+        assertTrue(permitSdkReturn.await(5, TimeUnit.SECONDS))
+      }
+    }
+    val teardownThread = Thread { owner.onHostDestroyed() }
+
+    invocationThread.start()
+    assertTrue(sdkEntered.await(5, TimeUnit.SECONDS))
+    teardownThread.start()
+
+    val blockedDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+    while (teardownThread.state != Thread.State.BLOCKED && System.nanoTime() < blockedDeadline) {
+      Thread.yield()
+    }
+    val teardownStateWhileInvoking = teardownThread.state
+    val settlementCountWhileInvoking = target.settlementCount
+    val releaseCountWhileInvoking = SDK.releaseCount
+    permitSdkReturn.countDown()
+    invocationThread.join(5_000L)
+    teardownThread.join(5_000L)
+
+    assertEquals(Thread.State.BLOCKED, teardownStateWhileInvoking)
+    assertEquals(0, settlementCountWhileInvoking)
+    assertEquals(0, releaseCountWhileInvoking)
+    assertEquals("E_UNAVAILABLE", target.error?.code)
+    assertEquals(1, target.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+    assertFalse(invocationThread.isAlive)
+    assertFalse(teardownThread.isAlive)
+  }
+
+  @Test
+  fun `completion callback may destroy the host and isolates deferred release failure`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val lease = owner.acquireNonInteractive("rzp_test_key")
+    val SDK = lease.sdk as FakeSdk
+    val target = RecordingSettlementTarget()
+    SDK.throwOnRelease = true
+
+    val invoked = lease.invokeSdk {
+      assertTrue(
+        lease.complete {
+          owner.onHostDestroyed()
+          target.resolve("success")
+        },
+      )
+
+      assertEquals(0, SDK.releaseCount)
+    }
+
+    assertTrue(invoked)
+    assertEquals("success", target.value)
+    assertNull(target.error)
+    assertEquals(1, target.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+    assertFalse(lease.complete { target.resolve("late") })
     assertEquals(1, target.settlementCount)
     assertEquals(1, SDK.releaseCount)
   }

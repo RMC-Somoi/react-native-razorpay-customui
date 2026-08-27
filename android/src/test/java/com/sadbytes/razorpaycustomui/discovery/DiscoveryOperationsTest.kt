@@ -41,6 +41,24 @@ class DiscoveryOperationsTest {
   }
 
   @Test
+  fun `synchronous payment callback defers release until the SDK method returns`() {
+    val SDK = FakeDiscoverySdk().apply {
+      assertReleaseDeferredAfterCallback = true
+    }
+
+    val target = dispatch(
+      DiscoveryOperations.OPERATION_PAYMENT_METHODS,
+      """{"keyId":"rzp_test_key"}""",
+      SDK,
+    )
+
+    assertEquals("{}", target.value)
+    assertNull(target.error)
+    assertEquals(1, SDK.releaseCount)
+    assertEquals(1, target.settlementCount)
+  }
+
+  @Test
   fun `payment methods accept a maximum-size SDK response`() {
     val SDK = FakeDiscoverySdk().apply {
       methodsJson = jsonObjectWithLength(StrictJsonObjectParser.MAX_SOURCE_LENGTH)
@@ -285,6 +303,7 @@ private class FakeDiscoverySdk : RazorpaySdk {
   var paymentOptions: JSONObject? = null
   var paymentResult: PaymentMethodsResult? = null
   var holdPaymentCallback = false
+  var assertReleaseDeferredAfterCallback = false
   var cardValidation = CardValidationResult(false, null, null)
   var validateCalls = 0
   var releaseCount = 0
@@ -294,7 +313,10 @@ private class FakeDiscoverySdk : RazorpaySdk {
   override fun getPaymentMethods(options: JSONObject?, result: PaymentMethodsResult) {
     paymentOptions = options
     paymentResult = result
-    if (!holdPaymentCallback) result.onSuccess(methodsJson)
+    if (!holdPaymentCallback) {
+      result.onSuccess(methodsJson)
+      if (assertReleaseDeferredAfterCallback) assertEquals(0, releaseCount)
+    }
   }
 
   override fun validateCard(cardNumber: String): CardValidationResult {

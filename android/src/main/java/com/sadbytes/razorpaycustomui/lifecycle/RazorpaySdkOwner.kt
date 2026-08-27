@@ -143,7 +143,7 @@ class RazorpaySdkOwner(
         true
       }
     }
-    if (removed) lease.releaseSdkSafely()
+    if (removed) lease.releaseAfterInvocation()
   }
 
   private fun requireHostSnapshot(): HostSnapshot {
@@ -205,7 +205,7 @@ class RazorpaySdkOwner(
     fun finish() {
       leases.forEach(NonInteractiveSdkLease::notifyHostUnavailable)
       interactiveSdk?.releaseSafely()
-      leases.forEach(NonInteractiveSdkLease::releaseAfterHostUnavailable)
+      leases.forEach(NonInteractiveSdkLease::releaseAfterInvocation)
     }
   }
 }

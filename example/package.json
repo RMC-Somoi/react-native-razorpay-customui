@@ -17,9 +17,9 @@
     "@babel/core": "^7.25.2",
     "@babel/preset-env": "^7.25.3",
     "@babel/runtime": "^7.25.0",
-    "@react-native-community/cli": "20.1.0",
-    "@react-native-community/cli-platform-android": "20.1.0",
-    "@react-native-community/cli-platform-ios": "20.1.0",
+    "@react-native-community/cli": "20.2.0",
+    "@react-native-community/cli-platform-android": "20.2.0",
+    "@react-native-community/cli-platform-ios": "20.2.0",
     "@react-native/babel-preset": "0.86.0",
     "@react-native/metro-config": "0.86.0",
     "@react-native/typescript-config": "0.86.0",
@@ -28,6 +28,6 @@
     "react-native-monorepo-config": "^0.4.0"
   },
   "engines": {
-    "node": ">= 22.11.0"
+    "node": "^20.19.4 || ^22.13.0 || ^24.3.0 || >=25.0.0"
   }
 }

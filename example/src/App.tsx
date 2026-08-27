@@ -1,39 +1,20 @@
-import { useState } from 'react';
-import { Button, StyleSheet, Text, View } from 'react-native';
-import { createRazorpayCustomUI } from 'react-native-razorpay-customui';
+import { SafeAreaView, StatusBar, StyleSheet } from 'react-native';
 
-const razorpay = createRazorpayCustomUI({ keyId: 'rzp_test_example' });
+import { TestConsole } from './console/TestConsole';
+import { palette } from './console/theme';
 
 export default function App() {
-  const [result, setResult] = useState('Not checked');
-
-  const readVersion = async () => {
-    try {
-      setResult(JSON.stringify(await razorpay.sdk.getVersions()));
-    } catch (error) {
-      setResult(error instanceof Error ? error.message : String(error));
-    }
-  };
-
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Razorpay Custom UI TurboModule</Text>
-      <Text selectable>{result}</Text>
-      <Button title="Read native SDK version" onPress={readVersion} />
-    </View>
+    <SafeAreaView style={styles.app}>
+      <StatusBar backgroundColor={palette.canvas} barStyle="light-content" />
+      <TestConsole />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  app: {
+    backgroundColor: palette.canvas,
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 16,
-    padding: 24,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '600',
   },
 });

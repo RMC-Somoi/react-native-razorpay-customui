@@ -37,6 +37,8 @@
 - Fix Android card OTP submission to settle from the SDK payment listener, add
   deadlines to every pending OTP phase, and release native ownership after
   timeouts or redirect failures.
+- Keep Android card OTP bank redirects alive until the SDK reports terminal
+  payment success or failure, with bounded timeout and teardown settlement.
 - Share one interactive-operation coordinator across standard payment, card
   OTP, Amazon Pay, external payment, and UPI Turbo paths.
 - Reject recursive Key Secret aliases before the native SDK boundary and filter

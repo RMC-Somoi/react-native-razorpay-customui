@@ -15,6 +15,7 @@ import com.sadbytes.razorpaycustomui.payments.filterPublicPaymentData
 import com.sadbytes.razorpaycustomui.sdk.CardOtpBooleanResult
 import com.sadbytes.razorpaycustomui.sdk.CardOtpSubmitResult
 import com.sadbytes.razorpaycustomui.sdk.PaymentCallbackData
+import com.sadbytes.razorpaycustomui.sdk.PaymentResult
 import com.sadbytes.razorpaycustomui.sdk.RazorpaySdk
 import org.json.JSONObject
 
@@ -308,24 +309,45 @@ private class CardOtpStateMachine(
     val keyId = requireFollowUpKey(payload)
     val redirecting = synchronized(lock) {
       val active = state as? ActiveState ?: throw invalidState()
+      if (active is State.Redirecting) throw invalidState()
       active.requireOwner(keyId)
       rejectPendingOperationLocked(active.sessionId, terminalOperationError())
       State.Redirecting(active).also {
         state = it
-        pendingOperation = PendingOperation(active.sessionId, settlement)
+        startPendingDeadlineLocked(active.sessionId, settlement)
       }
     }
     try {
-      redirecting.SDK.redirectToBankPage()
-      val completed = synchronized(lock) {
-        if (state !== redirecting) return@synchronized false
-        state = State.Idle
-        clearPendingOperationLocked(redirecting.sessionId, settlement)
-        true
-      }
-      if (!completed) return
-      settlement.resolve(JSONObject().put("success", true).toString())
-      redirecting.flowSettlement.resolve("{}")
+      redirecting.SDK.redirectToBankPage(object : PaymentResult {
+        override fun onSuccess(data: PaymentCallbackData) {
+          val ownsState = finishRedirecting(redirecting, settlement)
+          if (!ownsState) return
+          try {
+            if (data.paymentId.isNullOrBlank()) {
+              settlement.reject(invalidPaymentResponse())
+            } else {
+              settlement.resolve(JSONObject().put("success", true).toString())
+            }
+          } finally {
+            redirecting.flowSettlement.resolve("{}")
+          }
+        }
+
+        override fun onFailure(code: Int, description: String?, data: JSONObject) {
+          val ownsState = finishRedirecting(redirecting, settlement)
+          if (!ownsState) return
+          try {
+            val error = try {
+              paymentFailure(code, description, data)
+            } catch (_: Exception) {
+              paymentFailureWithoutDetails(code, description)
+            }
+            settlement.reject(error)
+          } finally {
+            redirecting.flowSettlement.resolve("{}")
+          }
+        }
+      })
     } catch (_: Exception) {
       val ownsState = synchronized(lock) {
         if (state !== redirecting) return@synchronized false
@@ -436,6 +458,14 @@ private class CardOtpStateMachine(
       if (state !== submitting) return@synchronized false
       state = State.Idle
       clearPendingOperationLocked(submitting.sessionId, settlement)
+      true
+    }
+
+  private fun finishRedirecting(redirecting: State.Redirecting, settlement: Settlement): Boolean =
+    synchronized(lock) {
+      if (state !== redirecting) return@synchronized false
+      state = State.Idle
+      clearPendingOperationLocked(redirecting.sessionId, settlement)
       true
     }
 

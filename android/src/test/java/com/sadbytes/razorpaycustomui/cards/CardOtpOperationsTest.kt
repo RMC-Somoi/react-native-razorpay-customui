@@ -12,6 +12,7 @@ import com.sadbytes.razorpaycustomui.sdk.CardOtpSubmitResult
 import com.sadbytes.razorpaycustomui.sdk.CardValidationResult
 import com.sadbytes.razorpaycustomui.sdk.PaymentCallbackData
 import com.sadbytes.razorpaycustomui.sdk.PaymentMethodsResult
+import com.sadbytes.razorpaycustomui.sdk.PaymentResult
 import com.sadbytes.razorpaycustomui.sdk.RazorpaySdk
 import com.sadbytes.razorpaycustomui.sdk.RazorpaySdkFactory
 import org.json.JSONObject
@@ -24,7 +25,7 @@ import org.mockito.Mockito.mock
 
 class CardOtpOperationsTest {
   @Test
-  fun `eligibility starts a single interactive OTP session and keeps SDK until terminal action`() {
+  fun `redirect keeps the interactive session alive until a terminal result`() {
     val SDK = FakeCardOtpSdk()
     val harness = Harness(SDK)
 
@@ -45,9 +46,85 @@ class CardOtpOperationsTest {
     assertEquals("E_INVALID_STATE", busy.error?.code)
 
     val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
-    assertEquals(true, JSONObject(redirect.value!!).getBoolean("success"))
+    assertEquals(0, redirect.settlementCount)
     assertEquals(1, SDK.redirectCount)
+    assertEquals(0, SDK.releaseCount)
+    assertEquals(true, harness.scheduler.hasPending)
+
+    val competing = RecordingTarget()
+    harness.coordinator.claim(com.sadbytes.razorpaycustomui.lifecycle.Settlement.once(competing))
+    assertEquals("E_BUSY", competing.error?.code)
+  }
+
+  @Test
+  fun `redirect settles and releases exactly once from terminal payment success`() {
+    val SDK = FakeCardOtpSdk()
+    val harness = Harness(SDK)
+    harness.startEligibleFlow()
+    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
+    val callback = SDK.redirectResult!!
+
+    callback.onSuccess(
+      PaymentCallbackData(
+        paymentId = "pay_redirect",
+        orderId = "order_redirect",
+        signature = "signature_redirect",
+        data = JSONObject("""{"status":"authorized"}"""),
+      ),
+    )
+    callback.onFailure(2, "late failure", JSONObject())
+    callback.onSuccess(PaymentCallbackData("pay_late", null, null, JSONObject()))
+    harness.scheduler.fire()
+
+    assertEquals(true, JSONObject(redirect.value!!).getBoolean("success"))
+    assertEquals(1, redirect.settlementCount)
     assertEquals(1, SDK.releaseCount)
+    assertFalse(harness.scheduler.hasPending)
+  }
+
+  @Test
+  fun `redirect listener handles a synchronous terminal callback before the SDK call returns`() {
+    val SDK = FakeCardOtpSdk().apply { completeRedirectSynchronously = true }
+    val harness = Harness(SDK)
+    harness.startEligibleFlow()
+
+    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
+
+    assertEquals(true, JSONObject(redirect.value!!).getBoolean("success"))
+    assertEquals(1, redirect.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+    assertFalse(harness.scheduler.hasPending)
+  }
+
+  @Test
+  fun `terminal redirect failure redacts SDK data and releases exactly once`() {
+    val SDK = FakeCardOtpSdk()
+    val harness = Harness(SDK)
+    harness.startEligibleFlow()
+    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
+    val callback = SDK.redirectResult!!
+
+    callback.onFailure(
+      2,
+      "gateway leaked customer@example.com",
+      JSONObject(
+        """{"status":"failed","contact":"9999999999","cvv":"123","metadata":{"token":"secret","reason":"declined"}}""",
+      ),
+    )
+    callback.onSuccess(PaymentCallbackData("pay_late", null, null, JSONObject()))
+
+    assertEquals("E_PAYMENT_FAILED", redirect.error?.code)
+    assertEquals("Razorpay could not complete the payment.", redirect.error?.message)
+    assertFalse(redirect.error!!.message.contains("customer@example.com"))
+    val details = redirect.error!!.details!!
+    assertEquals(2, details.getInt("sdkCode"))
+    assertEquals("failed", details.getJSONObject("data").getString("status"))
+    assertFalse(details.toString().contains("9999999999"))
+    assertFalse(details.toString().contains("123"))
+    assertFalse(details.toString().contains("secret"))
+    assertEquals(1, redirect.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+    assertFalse(harness.scheduler.hasPending)
   }
 
   @Test
@@ -247,6 +324,22 @@ class CardOtpOperationsTest {
   }
 
   @Test
+  fun `redirect timeout releases ownership and ignores late payment callbacks`() {
+    val SDK = FakeCardOtpSdk()
+    val harness = Harness(SDK)
+    harness.startEligibleFlow()
+    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
+    val lateCallback = SDK.redirectResult!!
+
+    harness.scheduler.fire()
+    lateCallback.onSuccess(PaymentCallbackData("pay_late", null, null, JSONObject()))
+    lateCallback.onFailure(2, "late failure", JSONObject())
+
+    assertTimedOutOnce(redirect, SDK)
+    assertFalse(harness.scheduler.hasPending)
+  }
+
+  @Test
   fun `redirect throw terminates a superseded pending phase instead of restoring orphan state`() {
     val SDK = FakeCardOtpSdk().apply {
       holdOtpData = true
@@ -334,6 +427,40 @@ class CardOtpOperationsTest {
     assertEquals("E_UNAVAILABLE", pending.error?.code)
     assertEquals(1, pending.settlementCount)
     assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `host destroy rejects a pending redirect and ignores its late callback`() {
+    val SDK = FakeCardOtpSdk()
+    val harness = Harness(SDK)
+    harness.startEligibleFlow()
+    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
+    val lateCallback = SDK.redirectResult!!
+
+    harness.coordinator.onHostDestroyed()
+    lateCallback.onSuccess(PaymentCallbackData("pay_late", null, null, JSONObject()))
+
+    assertEquals("E_UNAVAILABLE", redirect.error?.code)
+    assertEquals(1, redirect.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+    assertFalse(harness.scheduler.hasPending)
+  }
+
+  @Test
+  fun `bridge invalidation rejects a pending redirect and ignores its late callback`() {
+    val SDK = FakeCardOtpSdk()
+    val harness = Harness(SDK)
+    harness.startEligibleFlow()
+    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
+    val lateCallback = SDK.redirectResult!!
+
+    harness.coordinator.invalidate()
+    lateCallback.onFailure(2, "late failure", JSONObject())
+
+    assertEquals("E_UNAVAILABLE", redirect.error?.code)
+    assertEquals(1, redirect.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+    assertFalse(harness.scheduler.hasPending)
   }
 
   @Test
@@ -546,6 +673,33 @@ class CardOtpOperationsTest {
     assertEquals(false, harness.scheduler.hasPending)
   }
 
+  @Test
+  fun `redirect keeps its listener and ownership when another key or redirect interrupts`() {
+    val SDK = FakeCardOtpSdk()
+    val harness = Harness(SDK)
+    harness.startEligibleFlow()
+    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
+    val ownerCallback = SDK.redirectResult!!
+
+    val foreignRedirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey(keyId = OTHER_KEY))
+    val foreignCancel = harness.dispatch(CardOtpOperations.OPERATION_CANCEL, withKey(keyId = OTHER_KEY))
+    val repeatedRedirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, withKey())
+
+    assertForeignKeyRejected(foreignRedirect)
+    assertForeignKeyRejected(foreignCancel)
+    assertEquals("E_INVALID_STATE", repeatedRedirect.error?.code)
+    assertEquals(0, redirect.settlementCount)
+    assertEquals(1, SDK.redirectCount)
+    assertEquals(0, SDK.releaseCount)
+    assertEquals(ownerCallback, SDK.redirectResult)
+
+    ownerCallback.onSuccess(PaymentCallbackData("pay_owner", null, null, JSONObject()))
+
+    assertEquals(true, JSONObject(redirect.value!!).getBoolean("success"))
+    assertEquals(1, redirect.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+  }
+
   private fun payload(optionsJson: String) =
     """{"keyId":"rzp_test_key","options":$optionsJson}"""
 
@@ -618,10 +772,12 @@ private class FakeCardOtpSdk : RazorpaySdk {
   var holdResend = false
   var holdSubmit = false
   var throwOnRedirect = false
+  var completeRedirectSynchronously = false
   var eligibilityCallback: CardOtpBooleanResult? = null
   var otpDataCallback: CardOtpBooleanResult? = null
   var resendCallback: CardOtpBooleanResult? = null
   var submitCallback: CardOtpSubmitResult? = null
+  var redirectResult: PaymentResult? = null
   var cardsFlowOptions: JSONObject? = null
   var cardsFlowCalls = 0
   var getOtpDataCalls = 0
@@ -675,9 +831,13 @@ private class FakeCardOtpSdk : RazorpaySdk {
     }
   }
 
-  override fun redirectToBankPage() {
+  override fun redirectToBankPage(result: PaymentResult) {
     redirectCount += 1
+    redirectResult = result
     if (throwOnRedirect) error("sensitive redirect fixture")
+    if (completeRedirectSynchronously) {
+      result.onSuccess(PaymentCallbackData("pay_redirect", null, null, JSONObject()))
+    }
   }
 
   override fun release() {

@@ -133,7 +133,8 @@ interface RazorpaySdk {
     throw UnsupportedOperationException("Native card OTP submit is unavailable.")
   }
 
-  fun redirectToBankPage() {
+  /** Starts bank navigation and reports the later terminal payment result. */
+  fun redirectToBankPage(result: PaymentResult) {
     throw UnsupportedOperationException("Native card OTP redirect is unavailable.")
   }
 
@@ -269,11 +270,7 @@ private class AndroidRazorpaySdk(
 
   override fun submit(options: JSONObject, result: PaymentResult) {
     paymentResult = result
-    paymentDialog?.show()
-    paymentDialog?.window?.setLayout(
-      ViewGroup.LayoutParams.MATCH_PARENT,
-      ViewGroup.LayoutParams.MATCH_PARENT,
-    )
+    showPaymentDialog()
     razorpay.submit(options, paymentResultListener(result))
   }
 
@@ -370,8 +367,19 @@ private class AndroidRazorpaySdk(
     })
   }
 
-  override fun redirectToBankPage() {
+  override fun redirectToBankPage(result: PaymentResult) {
+    paymentResult = result
+    razorpay.installPaymentResultListener(paymentResultListener(result))
+    showPaymentDialog()
     razorpay.redirectToBankPage()
+  }
+
+  private fun showPaymentDialog() {
+    paymentDialog?.show()
+    paymentDialog?.window?.setLayout(
+      ViewGroup.LayoutParams.MATCH_PARENT,
+      ViewGroup.LayoutParams.MATCH_PARENT,
+    )
   }
 
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

@@ -60,14 +60,17 @@
   malformed SDK or plugin values reject safely instead of raising Objective-C
   exceptions or crossing the bridge as unchecked shapes.
 - Pin Android Custom UI `3.10.15`, Android Core `1.0.18`, iOS Custom UI `2.2.1`,
-  and iOS Core `1.0.9` exactly. Declare one React Native compatibility range,
-  `>=0.79.0`, for the package, development workspace, example, and fixtures.
-- Align React and Node compatibility metadata with the React Native 0.79.0
-  floor. Support React 19 and Node 18 or newer.
+  and iOS Core `1.0.9` exactly. Source the Android Custom UI version once for
+  dependency resolution and runtime reporting.
+- Limit public React Native compatibility to the executable 0.86 line,
+  `>=0.86.0 <0.87.0`, and pin development and the example to `0.86.0`.
+  Support React 19 and Node 18 or newer.
 - Set the CocoaPods deployment target and documented device matrix to iOS 15.1.
 - Add public API compile fixtures, a 32-operation native coverage manifest,
   package-content checks, dependency audit policy, Android release tests, and
   Linux-runnable iOS Foundation tests in CI.
+- Fail fast on duplicate Android operation handlers and verify the Android
+  manifest from constants that are actually bound to handlers.
 - Include the referenced security, native dependency, and host-adapter guides
   in the package tarball while excluding internal audit and agent artifacts.
 - Replace the example's console logging with a guarded payment console that

@@ -87,10 +87,45 @@ describe('published package autolinking', () => {
     );
   });
 
-  test('uses one React Native compatibility range', () => {
-    expect(packageJson.devDependencies?.['react-native']).toBe('>=0.79.0');
-    expect(packageJson.peerDependencies?.['react-native']).toBe('>=0.79.0');
-    expect(examplePackageJson.dependencies?.['react-native']).toBe('>=0.79.0');
+  test('declares only the executable React Native 0.86 line', () => {
+    expect(packageJson.devDependencies?.['react-native']).toBe('0.86.0');
+    expect(packageJson.peerDependencies?.['react-native']).toBe(
+      '>=0.86.0 <0.87.0'
+    );
+    expect(examplePackageJson.dependencies?.['react-native']).toBe('0.86.0');
+  });
+
+  test('uses one Android Custom UI SDK version for dependency and reporting', () => {
+    const buildGradle = readFileSync(
+      path.join(packageRoot, 'android', 'build.gradle'),
+      'utf8'
+    );
+    const moduleSource = readFileSync(
+      path.join(
+        packageRoot,
+        'android',
+        'src',
+        'main',
+        'java',
+        'com',
+        'sadbytes',
+        'razorpaycustomui',
+        'RazorpayCustomUIModule.kt'
+      ),
+      'utf8'
+    );
+
+    expect(buildGradle.match(/3\.10\.15/g)).toHaveLength(1);
+    expect(buildGradle).toContain(
+      'implementation "com.razorpay:customui-core:${getExtOrDefault(\'customUiSdkVersion\')}"'
+    );
+    expect(buildGradle).toContain(
+      'buildConfigField "String", "RAZORPAY_CUSTOM_UI_SDK_VERSION"'
+    );
+    expect(moduleSource).toContain(
+      'BuildConfig.RAZORPAY_CUSTOM_UI_SDK_VERSION'
+    );
+    expect(moduleSource).not.toContain('3.10.15');
   });
 
   test('packs native dependency entry files for real-file installs', () => {
@@ -156,7 +191,7 @@ describe('published package autolinking', () => {
       const appPackageJson = {
         dependencies: {
           [packageJson.name]: packageJson.version,
-          'react-native': '>=0.79.0',
+          'react-native': '0.86.0',
         },
         private: true,
       };

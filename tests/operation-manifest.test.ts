@@ -12,6 +12,8 @@ const repositoryRoot = path.resolve(
 );
 const versionedOperationPattern =
   /[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+\.v\d+/g;
+const exactVersionedOperationPattern =
+  /^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*)+\.v\d+$/;
 
 const androidOnly: ReadonlySet<string> = new Set([
   operations.upiGPayRegistered,
@@ -47,6 +49,64 @@ function nativeOperations(
   return [...found].sort();
 }
 
+function stripKotlinComments(source: string): string {
+  const stringOrCommentPattern =
+    /("""[\s\S]*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/)/g;
+  return source.replace(stringOrCommentPattern, (match) =>
+    match.startsWith('//') || match.startsWith('/*')
+      ? match.replace(/[^\r\n]/g, ' ')
+      : match
+  );
+}
+
+function androidHandlerOperationsFromSource(
+  source: string,
+  sourceName: string
+): string[] {
+  const uncommented = stripKotlinComments(source);
+  const constants = new Map<string, string>();
+  const constantPattern =
+    /^\s*(?:(?:internal|private|protected|public)\s+)?const\s+val\s+([A-Z][A-Z0-9_]*)\s*=\s*"([^"]+)"/gm;
+  for (const match of uncommented.matchAll(constantPattern)) {
+    const name = match[1]!;
+    const value = match[2]!;
+    if (exactVersionedOperationPattern.test(value)) constants.set(name, value);
+  }
+
+  const boundOperations: string[] = [];
+  const bindingPattern = /^\s*([A-Z][A-Z0-9_]*)\s+to\s+OperationHandler\b/gm;
+  for (const match of uncommented.matchAll(bindingPattern)) {
+    const constantName = match[1]!;
+    const operation = constants.get(constantName);
+    if (operation === undefined) {
+      throw new Error(
+        `${sourceName} binds ${constantName} without a versioned operation constant.`
+      );
+    }
+    boundOperations.push(operation);
+  }
+  return boundOperations;
+}
+
+function androidHandlerOperations(directory: string): string[] {
+  return sourceFiles(directory, new Set(['.kt'])).flatMap((file) =>
+    androidHandlerOperationsFromSource(
+      readFileSync(file, 'utf8'),
+      path.relative(repositoryRoot, file)
+    )
+  );
+}
+
+function duplicateValues(values: string[]): string[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) duplicates.add(value);
+    seen.add(value);
+  }
+  return [...duplicates].sort();
+}
+
 describe('versioned operation manifest', () => {
   const publicOperations = Object.values(operations);
 
@@ -58,12 +118,33 @@ describe('versioned operation manifest', () => {
     const expected = publicOperations
       .filter((operation) => !iosOnly.has(operation))
       .sort();
-    const actual = nativeOperations(
-      path.join(repositoryRoot, 'android', 'src', 'main'),
-      new Set(['.kt'])
+    const actual = androidHandlerOperations(
+      path.join(repositoryRoot, 'android', 'src', 'main')
     );
 
-    expect(actual).toEqual(expected);
+    expect(duplicateValues(actual)).toEqual([]);
+    expect(actual.sort()).toEqual(expected);
+  });
+
+  test('extracts only bound Android constants and preserves duplicates', () => {
+    const actual = androidHandlerOperationsFromSource(
+      `
+        private const val BOUND = "fixture.bound.v1"
+        private const val UNUSED = "fixture.unused.v1"
+        private const val COMMENTED = "fixture.commented.v1"
+        val url = "https://example.test/path"
+        val handlers = mapOf(
+          BOUND to OperationHandler(::first),
+          BOUND to OperationHandler(::duplicate),
+          // COMMENTED to OperationHandler(::commented)
+          /* UNUSED to OperationHandler(::blocked) */
+        )
+      `,
+      'fixture.kt'
+    );
+
+    expect(actual).toEqual(['fixture.bound.v1', 'fixture.bound.v1']);
+    expect(duplicateValues(actual)).toEqual(['fixture.bound.v1']);
   });
 
   test('matches the iOS handlers and explicit platform exclusions', () => {

@@ -12,6 +12,7 @@ import com.sadbytes.razorpaycustomui.assets.AssetOperations
 import com.sadbytes.razorpaycustomui.cards.CardOtpOperations
 import com.sadbytes.razorpaycustomui.dispatch.OperationDispatcher
 import com.sadbytes.razorpaycustomui.dispatch.OperationHandler
+import com.sadbytes.razorpaycustomui.dispatch.mergeUniqueOperationHandlers
 import com.sadbytes.razorpaycustomui.discovery.AndroidUpiAppDiscovery
 import com.sadbytes.razorpaycustomui.discovery.DiscoveryOperations
 import com.sadbytes.razorpaycustomui.discovery.MainThreadOperationTimeoutScheduler
@@ -58,33 +59,46 @@ class RazorpayCustomUIModule(reactContext: ReactApplicationContext) :
     interactiveOperations = interactiveOperations,
   )
   private val dispatcher = OperationDispatcher(
-    mapOf(
-      OPERATION_SDK_VERSIONS to OperationHandler { _, settlement ->
-        settlement.resolve("""{"android":"$ANDROID_SDK_VERSION","ios":null}""")
-      },
-    ) + DiscoveryOperations(
-      sdkOwner,
-      AndroidUpiAppDiscovery(reactApplicationContext.applicationContext),
-      MainThreadOperationTimeoutScheduler(),
-    ).handlers() + PaymentOperations(
-      sdkOwner,
-      interactiveOperations,
-    ).handlers() + CardOtpOperations(
-      sdkOwner,
-      interactiveOperations,
-      timeoutScheduler,
-    ).handlers() + UpiOperations(
-      sdkOwner,
-      timeoutScheduler,
-    ).handlers() + RecommendationOperations(
-      sdkOwner,
-      timeoutScheduler,
-    ).handlers() + SubscriptionOperations(
-      sdkOwner,
-      timeoutScheduler,
-    ).handlers() + AssetOperations(
-      sdkOwner,
-    ).handlers() + walletOperations.handlers() + upiTurboOperations.handlers(),
+    mergeUniqueOperationHandlers(
+      mapOf(
+        OPERATION_SDK_VERSIONS to OperationHandler { _, settlement ->
+          settlement.resolve(
+            """{"android":"${BuildConfig.RAZORPAY_CUSTOM_UI_SDK_VERSION}","ios":null}""",
+          )
+        },
+      ),
+      DiscoveryOperations(
+        sdkOwner,
+        AndroidUpiAppDiscovery(reactApplicationContext.applicationContext),
+        MainThreadOperationTimeoutScheduler(),
+      ).handlers(),
+      PaymentOperations(
+        sdkOwner,
+        interactiveOperations,
+      ).handlers(),
+      CardOtpOperations(
+        sdkOwner,
+        interactiveOperations,
+        timeoutScheduler,
+      ).handlers(),
+      UpiOperations(
+        sdkOwner,
+        timeoutScheduler,
+      ).handlers(),
+      RecommendationOperations(
+        sdkOwner,
+        timeoutScheduler,
+      ).handlers(),
+      SubscriptionOperations(
+        sdkOwner,
+        timeoutScheduler,
+      ).handlers(),
+      AssetOperations(
+        sdkOwner,
+      ).handlers(),
+      walletOperations.handlers(),
+      upiTurboOperations.handlers(),
+    ),
   )
 
   init {
@@ -167,7 +181,6 @@ class RazorpayCustomUIModule(reactContext: ReactApplicationContext) :
 
   companion object {
     const val NAME = NativeRazorpayCustomUISpec.NAME
-    private const val ANDROID_SDK_VERSION = "3.10.15"
     private const val OPERATION_SDK_VERSIONS = "sdk.getVersions.v1"
   }
 }

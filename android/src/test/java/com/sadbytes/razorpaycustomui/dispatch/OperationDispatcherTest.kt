@@ -7,9 +7,39 @@ import com.sadbytes.razorpaycustomui.sdk.RazorpaySdkFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class OperationDispatcherTest {
+  @Test
+  fun `merges distinct handler maps in declaration order`() {
+    val first = OperationHandler { _, _ -> Unit }
+    val second = OperationHandler { _, _ -> Unit }
+
+    val merged = mergeUniqueOperationHandlers(
+      mapOf("first.v1" to first),
+      mapOf("second.v1" to second),
+    )
+
+    assertEquals(listOf("first.v1", "second.v1"), merged.keys.toList())
+    assertEquals(first, merged["first.v1"])
+    assertEquals(second, merged["second.v1"])
+  }
+
+  @Test
+  fun `fails fast when handler maps bind the same operation twice`() {
+    val handler = OperationHandler { _, _ -> Unit }
+
+    val error = assertThrows(IllegalStateException::class.java) {
+      mergeUniqueOperationHandlers(
+        mapOf("duplicate.v1" to handler),
+        mapOf("duplicate.v1" to handler),
+      )
+    }
+
+    assertEquals("Duplicate Android operation handler: duplicate.v1", error.message)
+  }
+
   @Test
   fun `dispatches an exact operation with an object payload`() {
     val target = RecordingTarget()

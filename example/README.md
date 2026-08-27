@@ -1,6 +1,6 @@
 # Razorpay Custom UI test console
 
-This React Native 0.79-or-newer example is a test-mode integration console for
+This React Native 0.86 example is a test-mode integration console for
 the package's public API. It uses the New Architecture and Hermes. It does not
 ship a merchant key, order, session token, or backend.
 

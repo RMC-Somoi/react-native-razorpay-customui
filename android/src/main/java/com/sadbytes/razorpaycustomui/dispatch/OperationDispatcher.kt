@@ -11,6 +11,19 @@ fun interface OperationHandler {
   fun invoke(payload: JSONObject, settlement: Settlement)
 }
 
+internal fun mergeUniqueOperationHandlers(
+  vararg handlerMaps: Map<String, OperationHandler>,
+): Map<String, OperationHandler> = buildMap {
+  handlerMaps.forEach { handlers ->
+    handlers.forEach { (operation, handler) ->
+      check(operation !in this) {
+        "Duplicate Android operation handler: $operation"
+      }
+      put(operation, handler)
+    }
+  }
+}
+
 class OperationDispatcher(
   private val handlers: Map<String, OperationHandler>,
 ) {

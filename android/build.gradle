@@ -2,7 +2,8 @@ buildscript {
   ext.RazorpayCustomUI = [
     kotlinVersion: "2.0.21",
     minSdkVersion: 24,
-    compileSdkVersion: 36
+    compileSdkVersion: 36,
+    customUiSdkVersion: "3.10.15"
   ]
 
   ext.getExtOrDefault = { prop ->
@@ -38,6 +39,7 @@ android {
 
   defaultConfig {
     minSdk = getExtOrDefault("minSdkVersion")
+    buildConfigField "String", "RAZORPAY_CUSTOM_UI_SDK_VERSION", "\"${getExtOrDefault('customUiSdkVersion')}\""
   }
 
   compileOptions {
@@ -48,7 +50,7 @@ android {
 
 dependencies {
   implementation "com.facebook.react:react-android"
-  implementation "com.razorpay:customui-core:3.10.15"
+  implementation "com.razorpay:customui-core:${getExtOrDefault('customUiSdkVersion')}"
 
   testImplementation "junit:junit:4.13.2"
   testImplementation "org.json:json:20240303"

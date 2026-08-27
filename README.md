@@ -22,7 +22,7 @@ maintained by Sadbytes.
 
 ## Supported baseline
 
-- React Native 0.79.0 or newer with the New Architecture enabled.
+- React Native 0.86.x with the New Architecture enabled.
 - Android API 24 or newer.
 - iOS 15.1 or newer.
 - Android Razorpay Custom UI SDK `3.10.15`.
@@ -30,9 +30,8 @@ maintained by Sadbytes.
 - iOS Razorpay Custom UI CocoaPod `2.2.1`.
 - iOS Razorpay Core CocoaPod `1.0.9`.
 
-The Razorpay native graph is pinned exactly. React Native uses one supported
-range, `>=0.79.0`; the repository lockfile records the concrete development
-resolution.
+The Razorpay native graph is pinned exactly. React Native uses the supported
+range `>=0.86.0 <0.87.0`; development and the example pin `0.86.0`.
 Razorpay's native dependency licenses and the mandatory update procedure are
 recorded in [the native dependency policy](./docs/native-dependency-policy.md).
 

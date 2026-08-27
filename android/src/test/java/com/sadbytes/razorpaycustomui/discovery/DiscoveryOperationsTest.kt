@@ -3,6 +3,7 @@ package com.sadbytes.razorpaycustomui.discovery
 import android.app.Activity
 import com.sadbytes.razorpaycustomui.dispatch.OperationDispatcher
 import com.sadbytes.razorpaycustomui.dispatch.RecordingTarget
+import com.sadbytes.razorpaycustomui.dispatch.StrictJsonObjectParser
 import com.sadbytes.razorpaycustomui.lifecycle.RazorpaySdkOwner
 import com.sadbytes.razorpaycustomui.sdk.CardValidationResult
 import com.sadbytes.razorpaycustomui.sdk.PaymentMethodsResult
@@ -33,6 +34,60 @@ class DiscoveryOperationsTest {
     val methods = JSONObject(target.value!!)
     assertEquals(true, methods.getBoolean("card"))
     assertEquals(true, methods.getJSONObject("new_method").getBoolean("enabled"))
+    assertEquals(1, SDK.releaseCount)
+    assertEquals(1, target.settlementCount)
+  }
+
+  @Test
+  fun `payment methods accept a maximum-size SDK response`() {
+    val SDK = FakeDiscoverySdk().apply {
+      methodsJson = jsonObjectWithLength(StrictJsonObjectParser.MAX_SOURCE_LENGTH)
+    }
+
+    val target = dispatch(
+      DiscoveryOperations.OPERATION_PAYMENT_METHODS,
+      """{"keyId":"rzp_test_key"}""",
+      SDK,
+    )
+
+    assertEquals(StrictJsonObjectParser.MAX_SOURCE_LENGTH, target.value?.length)
+    assertNull(target.error)
+    assertEquals(1, SDK.releaseCount)
+    assertEquals(1, target.settlementCount)
+  }
+
+  @Test
+  fun `payment methods map oversized SDK responses to SDK failure`() {
+    val SDK = FakeDiscoverySdk().apply {
+      methodsJson = jsonObjectWithLength(StrictJsonObjectParser.MAX_SOURCE_LENGTH + 1)
+    }
+
+    val target = dispatch(
+      DiscoveryOperations.OPERATION_PAYMENT_METHODS,
+      """{"keyId":"rzp_test_key"}""",
+      SDK,
+    )
+
+    assertEquals("E_SDK", target.error?.code)
+    assertNull(target.value)
+    assertEquals(1, SDK.releaseCount)
+    assertEquals(1, target.settlementCount)
+  }
+
+  @Test
+  fun `payment methods map deeply nested SDK responses to SDK failure`() {
+    val SDK = FakeDiscoverySdk().apply {
+      methodsJson = nestedArrayPayload(10_000)
+    }
+
+    val target = dispatch(
+      DiscoveryOperations.OPERATION_PAYMENT_METHODS,
+      """{"keyId":"rzp_test_key"}""",
+      SDK,
+    )
+
+    assertEquals("E_SDK", target.error?.code)
+    assertNull(target.value)
     assertEquals(1, SDK.releaseCount)
     assertEquals(1, target.settlementCount)
   }
@@ -137,6 +192,17 @@ class DiscoveryOperationsTest {
       DiscoveryOperations(owner, upi, scheduler).handlers(),
     ).dispatch(operation, payload, target)
     return target
+  }
+
+  private fun jsonObjectWithLength(length: Int): String {
+    val prefix = "{\"padding\":\""
+    val suffix = "\"}"
+    return prefix + "a".repeat(length - prefix.length - suffix.length) + suffix
+  }
+
+  private fun nestedArrayPayload(containerDepth: Int): String {
+    val arrayDepth = containerDepth - 1
+    return "{\"value\":" + "[".repeat(arrayDepth) + "null" + "]".repeat(arrayDepth) + "}"
   }
 }
 

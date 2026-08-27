@@ -3,7 +3,11 @@ package com.sadbytes.razorpaycustomui.dispatch
 import org.json.JSONObject
 
 internal object StrictJsonObjectParser {
+  const val MAX_SOURCE_LENGTH = 1_048_576
+  const val MAX_NESTING_DEPTH = 64
+
   fun parse(source: String): JSONObject {
+    require(source.length <= MAX_SOURCE_LENGTH) { "JSON payload exceeds the supported size" }
     Parser(source).parseRootObject()
     return JSONObject(source)
   }
@@ -15,12 +19,13 @@ internal object StrictJsonObjectParser {
 
     fun parseRootObject() {
       skipWhitespace()
-      parseObject()
+      parseObject(nestingDepth = 1)
       skipWhitespace()
       require(position == source.length)
     }
 
-    private fun parseObject() {
+    private fun parseObject(nestingDepth: Int) {
+      requireSupportedNestingDepth(nestingDepth)
       consume('{')
       skipWhitespace()
       if (tryConsume('}')) return
@@ -30,7 +35,7 @@ internal object StrictJsonObjectParser {
         skipWhitespace()
         consume(':')
         skipWhitespace()
-        parseValue()
+        parseValue(nestingDepth)
         skipWhitespace()
         if (tryConsume('}')) return
         consume(',')
@@ -38,13 +43,14 @@ internal object StrictJsonObjectParser {
       }
     }
 
-    private fun parseArray() {
+    private fun parseArray(nestingDepth: Int) {
+      requireSupportedNestingDepth(nestingDepth)
       consume('[')
       skipWhitespace()
       if (tryConsume(']')) return
 
       while (true) {
-        parseValue()
+        parseValue(nestingDepth)
         skipWhitespace()
         if (tryConsume(']')) return
         consume(',')
@@ -52,10 +58,10 @@ internal object StrictJsonObjectParser {
       }
     }
 
-    private fun parseValue() {
+    private fun parseValue(parentNestingDepth: Int) {
       when (peek()) {
-        '{' -> parseObject()
-        '[' -> parseArray()
+        '{' -> parseObject(parentNestingDepth + 1)
+        '[' -> parseArray(parentNestingDepth + 1)
         '"' -> parseString()
         't' -> consumeLiteral("true")
         'f' -> consumeLiteral("false")
@@ -63,6 +69,10 @@ internal object StrictJsonObjectParser {
         '-', in '0'..'9' -> parseNumber()
         else -> fail()
       }
+    }
+
+    private fun requireSupportedNestingDepth(nestingDepth: Int) {
+      require(nestingDepth <= MAX_NESTING_DEPTH) { "JSON payload exceeds the supported nesting depth" }
     }
 
     private fun parseString() {

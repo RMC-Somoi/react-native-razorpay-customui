@@ -61,6 +61,44 @@ class OperationDispatcherTest {
   }
 
   @Test
+  fun `accepts a maximum-size payload and rejects one character more`() {
+    val dispatcher = OperationDispatcher(
+      mapOf("operation.v1" to OperationHandler { _, settlement -> settlement.resolve("{}") }),
+    )
+    val accepted = RecordingTarget()
+    val rejected = RecordingTarget()
+
+    dispatcher.dispatch(
+      "operation.v1",
+      jsonObjectWithLength(StrictJsonObjectParser.MAX_SOURCE_LENGTH),
+      accepted,
+    )
+    dispatcher.dispatch(
+      "operation.v1",
+      jsonObjectWithLength(StrictJsonObjectParser.MAX_SOURCE_LENGTH + 1),
+      rejected,
+    )
+
+    assertEquals("{}", accepted.value)
+    assertNull(accepted.error)
+    assertEquals("E_INVALID_ARGUMENT", rejected.error?.code)
+    assertEquals(1, rejected.settlementCount)
+  }
+
+  @Test
+  fun `maps deeply nested payloads to invalid argument without overflowing the stack`() {
+    val target = RecordingTarget()
+    val dispatcher = OperationDispatcher(
+      mapOf("operation.v1" to OperationHandler { _, settlement -> settlement.resolve("{}") }),
+    )
+
+    dispatcher.dispatch("operation.v1", nestedArrayPayload(10_000), target)
+
+    assertEquals("E_INVALID_ARGUMENT", target.error?.code)
+    assertEquals(1, target.settlementCount)
+  }
+
+  @Test
   fun `settles only once when an adapter calls back more than once`() {
     val target = RecordingTarget()
     val dispatcher = OperationDispatcher(
@@ -155,6 +193,17 @@ class OperationDispatcherTest {
 
     assertEquals("{}", target.value)
     assertNull(target.error)
+  }
+
+  private fun jsonObjectWithLength(length: Int): String {
+    val prefix = "{\"padding\":\""
+    val suffix = "\"}"
+    return prefix + "a".repeat(length - prefix.length - suffix.length) + suffix
+  }
+
+  private fun nestedArrayPayload(containerDepth: Int): String {
+    val arrayDepth = containerDepth - 1
+    return "{\"value\":" + "[".repeat(arrayDepth) + "null" + "]".repeat(arrayDepth) + "}"
   }
 }
 

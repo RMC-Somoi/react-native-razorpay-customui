@@ -1,0 +1,431 @@
+package com.razorpaycustomui.upiturbo
+
+import com.razorpaycustomui.dispatch.OperationHandler
+import com.razorpaycustomui.dispatch.OperationPayload
+import com.razorpaycustomui.host.NativeAdapterError
+import com.razorpaycustomui.host.NativeJsonResultCallback
+import com.razorpaycustomui.host.NativePaymentResultCallback
+import com.razorpaycustomui.host.UpiTurboHostAdapter
+import com.razorpaycustomui.lifecycle.NativeError
+import com.razorpaycustomui.lifecycle.InteractiveOperationCoordinator
+import com.razorpaycustomui.lifecycle.NativeOperationException
+import com.razorpaycustomui.lifecycle.NativeOperationTimeoutScheduler
+import com.razorpaycustomui.lifecycle.Settlement
+import com.razorpaycustomui.lifecycle.TimedOperation
+import com.razorpaycustomui.lifecycle.TimeoutCancellation
+import com.razorpaycustomui.payments.adapterPaymentFailure
+import com.razorpaycustomui.payments.paymentSuccessEnvelope
+import com.razorpaycustomui.payments.filterPublicPaymentData
+import com.razorpaycustomui.sdk.PaymentCallbackData
+import org.json.JSONObject
+
+class UpiTurboOperations(
+  private val adapter: UpiTurboHostAdapter?,
+  private val timeoutScheduler: NativeOperationTimeoutScheduler,
+  private val interactiveOperations: InteractiveOperationCoordinator,
+  private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+) {
+  private val lock = Any()
+  private var initialized = false
+  private var pending: TimedOperation? = null
+  private var destroyed = false
+  private var adapterDestroyed = false
+
+  fun handlers(): Map<String, OperationHandler> = mapOf(
+    OPERATION_INITIALIZE to OperationHandler(::initialize),
+    OPERATION_UPDATE_SESSION to OperationHandler(::updateSession),
+    OPERATION_ACCOUNTS to OperationHandler(::accounts),
+    OPERATION_BALANCE to OperationHandler(::balance),
+    OPERATION_PIN to OperationHandler(::pin),
+    OPERATION_TPV to OperationHandler(::tpv),
+    OPERATION_MANDATES to OperationHandler(::mandates),
+    OPERATION_PAYMENT_SUBMIT to OperationHandler(::submitPayment),
+    OPERATION_CLEAR to OperationHandler(::clear),
+    OPERATION_DESTROY to OperationHandler(::destroy),
+  )
+
+  fun onHostDestroyed() {
+    val active = synchronized(lock) {
+      destroyed = true
+      initialized = false
+      pending.also { pending = null }
+    }
+    active?.reject(unavailable())
+    destroyAdapterOnce()
+  }
+
+  fun invalidate() {
+    onHostDestroyed()
+  }
+
+  private fun initialize(payload: JSONObject, settlement: Settlement) {
+    val current = adapter ?: throw unavailableException()
+    if (isDestroyed()) throw unavailableException()
+    rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
+    OperationPayload.requireNonBlankString(payload, "keyId")
+    val token = OperationPayload.requireNonBlankString(payload, "sessionToken")
+    val options = fieldsExcept(payload, "keyId", "sessionToken")
+    val operation = begin(settlement, requiresInitialized = false, initialize = true)
+
+    try {
+      current.initialize(token, JSONObject(options.toString()), successOnlyCallback(operation) {
+        synchronized(lock) { initialized = true }
+      })
+    } catch (_: Exception) {
+      operation.reject(sdkFailure("initialize UPI Turbo"))
+    }
+  }
+
+  private fun updateSession(payload: JSONObject, settlement: Settlement) {
+    val current = adapter ?: throw unavailableException()
+    if (isDestroyed()) throw unavailableException()
+    rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
+    OperationPayload.requireNonBlankString(payload, "keyId")
+    val token = OperationPayload.requireNonBlankString(payload, "sessionToken")
+    OperationPayload.requireOnlyFields(payload, "keyId", "sessionToken")
+    val operation = begin(settlement, requiresInitialized = true)
+
+    try {
+      current.updateSession(token, successOnlyCallback(operation))
+    } catch (_: Exception) {
+      operation.reject(sdkFailure("update the UPI Turbo session"))
+    }
+  }
+
+  private fun accounts(payload: JSONObject, settlement: Settlement) {
+    dataOperation(
+      payload,
+      settlement,
+      "accounts",
+      mapOf(
+        "getLinked" to emptySet(),
+        "getLinkedBank" to emptySet(),
+        "link" to setOf("account"),
+        "linkWithUi" to emptySet(),
+        "manage" to emptySet(),
+        "prefetch" to emptySet(),
+        "prefetchWithUi" to emptySet(),
+        "delink" to setOf("account"),
+      ),
+    ) { action, options, callback -> accounts(action, options, callback) }
+  }
+
+  private fun balance(payload: JSONObject, settlement: Settlement) {
+    val current = adapter ?: throw unavailableException()
+    if (isDestroyed()) throw unavailableException()
+    rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
+    if (payload.has("action")) throw invalidArgument()
+    OperationPayload.requireNonBlankString(payload, "keyId")
+    OperationPayload.requireObject(payload, "account")
+    validateKnownObjectFields(payload)
+    val options = fieldsExcept(payload, "keyId")
+    val operation = begin(settlement, requiresInitialized = true)
+
+    try {
+      current.balance("get", JSONObject(options.toString()), dataCallback(operation))
+    } catch (_: Exception) {
+      operation.reject(sdkFailure("run UPI Turbo balance"))
+    }
+  }
+
+  private fun pin(payload: JSONObject, settlement: Settlement) {
+    dataOperation(
+      payload,
+      settlement,
+      "PIN",
+      mapOf(
+        "setWithUi" to setOf("account"),
+        "reset" to setOf("account"),
+        "change" to setOf("account"),
+      ),
+    ) { action, options, callback ->
+      pin(action, options, callback)
+    }
+  }
+
+  private fun tpv(payload: JSONObject, settlement: Settlement) {
+    dataOperation(
+      payload,
+      settlement,
+      "TPV",
+      mapOf(
+        "configure" to setOf("bankAccount"),
+        "link" to setOf("bankAccount"),
+        "linkWithUi" to setOf("bankAccount"),
+      ),
+    ) { action, options, callback ->
+      tpv(action, options, callback)
+    }
+  }
+
+  private fun mandates(payload: JSONObject, settlement: Settlement) {
+    dataOperation(
+      payload,
+      settlement,
+      "mandates",
+      mapOf(
+        "create" to setOf("requestBody"),
+        "get" to emptySet(),
+        "list" to emptySet(),
+        "update" to emptySet(),
+        "manage" to emptySet(),
+      ),
+    ) { action, options, callback -> mandates(action, options, callback) }
+  }
+
+  private fun dataOperation(
+    payload: JSONObject,
+    settlement: Settlement,
+    capability: String,
+    requiredFieldsByAction: Map<String, Set<String>>,
+    call: UpiTurboHostAdapter.(String, JSONObject, NativeJsonResultCallback) -> Unit,
+  ) {
+    val current = adapter ?: throw unavailableException()
+    if (isDestroyed()) throw unavailableException()
+    rejectUnsupportedEnvelopeFields(payload, allowOptions = false)
+    OperationPayload.requireNonBlankString(payload, "keyId")
+    val action = requireAction(payload, requiredFieldsByAction)
+    validateKnownObjectFields(payload)
+    val options = fieldsExcept(payload, "keyId", "action")
+    val operation = begin(settlement, requiresInitialized = true)
+
+    try {
+      current.call(action, JSONObject(options.toString()), dataCallback(operation))
+    } catch (_: Exception) {
+      operation.reject(sdkFailure("run UPI Turbo $capability"))
+    }
+  }
+
+  private fun submitPayment(payload: JSONObject, settlement: Settlement) {
+    val current = adapter ?: throw unavailableException()
+    if (isDestroyed()) throw unavailableException()
+    rejectUnsupportedEnvelopeFields(payload, allowOptions = true)
+    OperationPayload.requireNonBlankString(payload, "keyId")
+    val options = OperationPayload.requireObject(payload, "options")
+    if (!interactiveOperations.claim(settlement)) return
+    val operation = begin(settlement, requiresInitialized = true)
+
+    try {
+      current.submitPayment(JSONObject(options.toString()), object : NativePaymentResultCallback {
+        override fun onSuccess(data: PaymentCallbackData) {
+          val envelope = paymentSuccessEnvelope(data)
+          if (envelope == null) {
+            operation.reject(sdkFailure("complete the UPI Turbo payment"))
+            return
+          }
+          operation.resolve(envelope.toString())
+        }
+
+        override fun onFailure(error: NativeAdapterError) {
+          operation.reject(adapterPaymentFailure(error))
+        }
+      })
+    } catch (_: Exception) {
+      operation.reject(sdkFailure("submit the UPI Turbo payment"))
+    }
+  }
+
+  private fun clear(payload: JSONObject, settlement: Settlement) {
+    requireNonBlankKeyOnly(payload)
+    val current = adapter ?: throw unavailableException()
+    if (isDestroyed()) throw unavailableException()
+    val operation = begin(settlement, requiresInitialized = true)
+
+    try {
+      current.clear(successOnlyCallback(operation) {
+        synchronized(lock) { initialized = false }
+      })
+    } catch (_: Exception) {
+      operation.reject(sdkFailure("clear UPI Turbo"))
+    }
+  }
+
+  private fun destroy(payload: JSONObject, settlement: Settlement) {
+    requireNonBlankKeyOnly(payload)
+    adapter ?: throw unavailableException()
+    synchronized(lock) {
+      if (destroyed) throw unavailableException()
+      if (pending != null) throw busy()
+      destroyed = true
+      initialized = false
+    }
+    destroyAdapterOnce()
+    settlement.resolve(JSONObject().put("success", true).toString())
+  }
+
+  private fun begin(
+    settlement: Settlement,
+    requiresInitialized: Boolean,
+    initialize: Boolean = false,
+  ): TimedOperation = synchronized(lock) {
+    if (destroyed) throw unavailableException()
+    if (pending != null) throw busy()
+    if (requiresInitialized && !initialized) throw invalidState()
+    if (initialize && initialized) throw invalidState()
+    TimedOperation(
+      settlement,
+      timeoutScheduler.withTimeoutCleanup {
+        synchronized(lock) {
+          destroyed = true
+          initialized = false
+          pending = null
+        }
+        destroyAdapterOnce()
+      },
+      timeoutMillis,
+      onFinished = {
+        synchronized(lock) {
+          if (pending != null) pending = null
+        }
+      },
+    ).also { pending = it }
+  }
+
+  private fun successOnlyCallback(
+    operation: TimedOperation,
+    beforeResolve: () -> Unit = {},
+  ) = object : NativeJsonResultCallback {
+    override fun onSuccess(data: JSONObject) {
+      if (operation.resolve(JSONObject().put("success", true).toString())) {
+        beforeResolve()
+      }
+    }
+
+    override fun onFailure(error: NativeAdapterError) {
+      operation.reject(sdkFailure("complete the UPI Turbo operation"))
+    }
+  }
+
+  private fun dataCallback(operation: TimedOperation) = object : NativeJsonResultCallback {
+    override fun onSuccess(data: JSONObject) {
+      operation.resolve(
+        JSONObject()
+          .put("data", filterPublicPaymentData(JSONObject(data.toString())))
+          .toString(),
+      )
+    }
+
+    override fun onFailure(error: NativeAdapterError) {
+      operation.reject(sdkFailure("complete the UPI Turbo operation"))
+    }
+  }
+
+  private fun requireAction(payload: JSONObject, requiredFieldsByAction: Map<String, Set<String>>): String {
+    val action = OperationPayload.requireNonBlankString(payload, "action")
+    val requiredFields = requiredFieldsByAction[action] ?: throw invalidArgument()
+    requiredFields.forEach { OperationPayload.requireObject(payload, it) }
+    return action
+  }
+
+  private fun validateKnownObjectFields(payload: JSONObject) {
+    KNOWN_OBJECT_FIELDS.forEach { field ->
+      OperationPayload.optionalObject(payload, field)
+    }
+  }
+
+  private fun requireNonBlankKeyOnly(payload: JSONObject) {
+    OperationPayload.requireOnlyFields(payload, "keyId")
+    OperationPayload.requireNonBlankString(payload, "keyId")
+  }
+
+  private fun rejectUnsupportedEnvelopeFields(payload: JSONObject, allowOptions: Boolean) {
+    if (payload.has("adapterId") || payload.has("token")) throw invalidArgument()
+    if (!allowOptions && payload.has("options")) throw invalidArgument()
+  }
+
+  private fun fieldsExcept(payload: JSONObject, vararg excludedFields: String): JSONObject {
+    val excluded = excludedFields.toSet()
+    val fields = JSONObject()
+    payload.keys().forEach { key ->
+      if (key !in excluded) fields.put(key, payload.opt(key))
+    }
+    return fields
+  }
+
+  private fun invalidArgument() = NativeOperationException(
+    NativeError(
+      code = "E_INVALID_ARGUMENT",
+      message = "The operation payload is invalid.",
+    ),
+  )
+
+  private fun invalidState() = NativeOperationException(
+    NativeError(
+      code = "E_INVALID_STATE",
+      message = "UPI Turbo must be initialized before this operation.",
+    ),
+  )
+
+  private fun busy() = NativeOperationException(
+    NativeError(
+      code = "E_BUSY",
+      message = "Another UPI Turbo operation is already active.",
+    ),
+  )
+
+  private fun unavailableException() = NativeOperationException(unavailable())
+
+  private fun isDestroyed(): Boolean = synchronized(lock) { destroyed }
+
+  private fun unavailable() = NativeError(
+    code = "E_UNAVAILABLE",
+    message = "UPI Turbo is unavailable on this Android host.",
+  )
+
+  private fun sdkFailure(action: String) = NativeError(
+    code = "E_SDK",
+    message = "Razorpay could not $action.",
+  )
+
+  companion object {
+    const val OPERATION_INITIALIZE = "upiTurbo.initialize.v1"
+    const val OPERATION_UPDATE_SESSION = "upiTurbo.updateSession.v1"
+    const val OPERATION_ACCOUNTS = "upiTurbo.accounts.v1"
+    const val OPERATION_BALANCE = "upiTurbo.balance.v1"
+    const val OPERATION_PIN = "upiTurbo.pin.v1"
+    const val OPERATION_TPV = "upiTurbo.tpv.v1"
+    const val OPERATION_MANDATES = "upiTurbo.mandates.v1"
+    const val OPERATION_PAYMENT_SUBMIT = "upiTurbo.payments.submit.v1"
+    const val OPERATION_CLEAR = "upiTurbo.clear.v1"
+    const val OPERATION_DESTROY = "upiTurbo.destroy.v1"
+    const val DEFAULT_TIMEOUT_MILLIS = 10_000L
+
+    private val KNOWN_OBJECT_FIELDS = setOf(
+      "account",
+      "autopayUi",
+      "bankAccount",
+      "card",
+      "mandate",
+      "requestBody",
+    )
+  }
+
+  private fun destroyAdapterOnce() {
+    val shouldDestroy = synchronized(lock) {
+      if (adapter == null || adapterDestroyed) {
+        false
+      } else {
+        adapterDestroyed = true
+        true
+      }
+    }
+    if (shouldDestroy) adapter?.destroySafely()
+  }
+}
+
+private fun NativeOperationTimeoutScheduler.withTimeoutCleanup(
+  cleanup: () -> Unit,
+) = NativeOperationTimeoutScheduler { delayMillis, action ->
+  schedule(delayMillis) {
+    cleanup()
+    action()
+  }
+}
+
+private fun UpiTurboHostAdapter.destroySafely() {
+  try {
+    destroy()
+  } catch (_: Exception) {
+    // Host adapters may wrap optional gated SDKs; teardown still clears bridge state.
+  }
+}

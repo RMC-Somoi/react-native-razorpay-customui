@@ -1,14 +1,18 @@
 package com.razorpaycustomui.lifecycle
 
 import android.app.Activity
+import android.content.Intent
 import com.razorpaycustomui.sdk.RazorpaySdk
 import com.razorpaycustomui.sdk.RazorpaySdkFactory
+import com.razorpaycustomui.sdk.CardValidationResult
+import com.razorpaycustomui.sdk.PaymentMethodsResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
+import org.json.JSONObject
 
 class RazorpaySdkOwnerTest {
   @Test
@@ -57,6 +61,19 @@ class RazorpaySdkOwnerTest {
   }
 
   @Test
+  fun `non-interactive acquisition creates immutable-key SDKs`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+
+    val first = owner.acquireNonInteractive("rzp_test_first")
+    val second = owner.acquireNonInteractive("rzp_test_second")
+
+    assertEquals(2, factory.created.size)
+    assertEquals(emptyList<String>(), (first as FakeSdk).changedKeys)
+    assertEquals(emptyList<String>(), (second as FakeSdk).changedKeys)
+  }
+
+  @Test
   fun `releases references when the Activity changes and on invalidation`() {
     var activity = activeActivity()
     val factory = FakeSdkFactory()
@@ -90,6 +107,20 @@ class RazorpaySdkOwnerTest {
     assertEquals(2, factory.created.size)
   }
 
+  @Test
+  fun `forwards Activity results only to the active interactive SDK`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    owner.onActivityResult(1, 2, null)
+    val SDK = owner.acquire("rzp_test_key") as FakeSdk
+
+    owner.onActivityResult(62442, Activity.RESULT_OK, null)
+    owner.releaseInteractiveSdk()
+    owner.onActivityResult(62443, Activity.RESULT_CANCELED, Intent())
+
+    assertEquals(listOf(62442 to Activity.RESULT_OK), SDK.activityResults)
+  }
+
   private fun activeActivity(): Activity = mock(Activity::class.java).also {
     `when`(it.isFinishing).thenReturn(false)
     `when`(it.isDestroyed).thenReturn(false)
@@ -105,9 +136,18 @@ private class FakeSdkFactory : RazorpaySdkFactory {
 private class FakeSdk : RazorpaySdk {
   val changedKeys = mutableListOf<String>()
   var releaseCount = 0
+  val activityResults = mutableListOf<Pair<Int, Int>>()
 
   override fun changeKeyId(keyId: String) {
     changedKeys += keyId
+  }
+
+  override fun getPaymentMethods(options: JSONObject?, result: PaymentMethodsResult) = Unit
+
+  override fun validateCard(cardNumber: String) = CardValidationResult(false, null, null)
+
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    activityResults += requestCode to resultCode
   }
 
   override fun release() {

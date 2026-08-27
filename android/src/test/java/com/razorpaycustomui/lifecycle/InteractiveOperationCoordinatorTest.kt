@@ -2,8 +2,6 @@ package com.razorpaycustomui.lifecycle
 
 import com.razorpaycustomui.dispatch.RecordingTarget
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class InteractiveOperationCoordinatorTest {
@@ -12,26 +10,32 @@ class InteractiveOperationCoordinatorTest {
     val coordinator = InteractiveOperationCoordinator()
     val firstTarget = RecordingTarget()
     val secondTarget = RecordingTarget()
+    val first = Settlement.once(firstTarget)
+    val second = Settlement.once(secondTarget)
 
-    val first = coordinator.begin(firstTarget)
-    val second = coordinator.begin(secondTarget)
+    val firstClaimed = coordinator.claim(first)
+    val secondClaimed = coordinator.claim(second)
 
-    assertNotNull(first)
-    assertNull(second)
+    assertEquals(true, firstClaimed)
+    assertEquals(false, secondClaimed)
     assertEquals("E_BUSY", secondTarget.error?.code)
 
-    first?.resolve("{}")
-    assertNotNull(coordinator.begin(RecordingTarget()))
+    first.resolve("{}")
+    assertEquals(
+      true,
+      coordinator.claim(Settlement.once(RecordingTarget())),
+    )
   }
 
   @Test
   fun `invalidation rejects the active invocation exactly once`() {
     val coordinator = InteractiveOperationCoordinator()
     val target = RecordingTarget()
-    val settlement = coordinator.begin(target)
+    val settlement = Settlement.once(target)
+    coordinator.claim(settlement)
 
     coordinator.invalidate()
-    settlement?.resolve("{\"late\":true}")
+    settlement.resolve("{\"late\":true}")
 
     assertEquals("E_UNAVAILABLE", target.error?.code)
     assertEquals(1, target.settlementCount)
@@ -41,11 +45,14 @@ class InteractiveOperationCoordinatorTest {
   fun `host destruction rejects the active invocation but permits a later host operation`() {
     val coordinator = InteractiveOperationCoordinator()
     val target = RecordingTarget()
-    coordinator.begin(target)
+    coordinator.claim(Settlement.once(target))
 
     coordinator.onHostDestroyed()
 
     assertEquals("E_UNAVAILABLE", target.error?.code)
-    assertNotNull(coordinator.begin(RecordingTarget()))
+    assertEquals(
+      true,
+      coordinator.claim(Settlement.once(RecordingTarget())),
+    )
   }
 }

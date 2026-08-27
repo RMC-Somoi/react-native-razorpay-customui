@@ -5,6 +5,7 @@ import com.razorpaycustomui.lifecycle.NativeError
 import com.razorpaycustomui.lifecycle.SettlementTarget
 import com.razorpaycustomui.sdk.RazorpaySdkFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -109,6 +110,51 @@ class OperationDispatcherTest {
 
     assertEquals("E_SDK", target.error?.code)
     assertEquals("The Android SDK operation failed.", target.error?.message)
+  }
+
+  @Test
+  fun `rejects recursive Key Secret shaped keys before invoking a handler`() {
+    listOf(
+      """{"key_secret":"secret"}""",
+      """{"options":{"keySecret":"secret"}}""",
+      """{"items":[{"RAZORPAY-KEY-SECRET":"secret"}]}""",
+      """{"merchant_key_secret":"secret"}""",
+      """{"api-secret-key":"secret"}""",
+      """{"items":[[{"secret.key":"secret"}]]}""",
+    ).forEach { payload ->
+      var invoked = false
+      val target = RecordingTarget()
+      val dispatcher = OperationDispatcher(
+        mapOf("operation.v1" to OperationHandler { _, settlement ->
+          invoked = true
+          settlement.resolve("{}")
+        }),
+      )
+
+      dispatcher.dispatch("operation.v1", payload, target)
+
+      assertEquals(payload, "E_INVALID_ARGUMENT", target.error?.code)
+      assertEquals(payload, "The operation payload contains a prohibited field.", target.error?.message)
+      assertFalse(payload, invoked)
+      assertEquals(payload, 1, target.settlementCount)
+    }
+  }
+
+  @Test
+  fun `allows key IDs and unrelated secretary fields`() {
+    val target = RecordingTarget()
+    val dispatcher = OperationDispatcher(
+      mapOf("operation.v1" to OperationHandler { _, settlement -> settlement.resolve("{}") }),
+    )
+
+    dispatcher.dispatch(
+      "operation.v1",
+      """{"keyId":"rzp_test_fixture","secretary":"allowed"}""",
+      target,
+    )
+
+    assertEquals("{}", target.value)
+    assertNull(target.error)
   }
 }
 

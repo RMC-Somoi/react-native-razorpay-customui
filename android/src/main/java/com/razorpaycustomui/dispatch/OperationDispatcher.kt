@@ -4,6 +4,7 @@ import com.razorpaycustomui.lifecycle.NativeError
 import com.razorpaycustomui.lifecycle.NativeOperationException
 import com.razorpaycustomui.lifecycle.Settlement
 import com.razorpaycustomui.lifecycle.SettlementTarget
+import org.json.JSONArray
 import org.json.JSONObject
 
 fun interface OperationHandler {
@@ -38,6 +39,16 @@ class OperationDispatcher(
       return
     }
 
+    if (payload.containsProhibitedSecretKey()) {
+      settlement.reject(
+        NativeError(
+          code = "E_INVALID_ARGUMENT",
+          message = "The operation payload contains a prohibited field.",
+        ),
+      )
+      return
+    }
+
     try {
       handler.invoke(payload, settlement)
     } catch (error: NativeOperationException) {
@@ -52,3 +63,24 @@ class OperationDispatcher(
     }
   }
 }
+
+private fun JSONObject.containsProhibitedSecretKey(): Boolean {
+  keys().forEach { key ->
+    if (key.canonicalKey().isProhibitedSecretKey() || opt(key).containsProhibitedSecretKey()) {
+      return true
+    }
+  }
+  return false
+}
+
+private fun Any?.containsProhibitedSecretKey(): Boolean = when (this) {
+  is JSONObject -> containsProhibitedSecretKey()
+  is JSONArray -> (0 until length()).any { opt(it).containsProhibitedSecretKey() }
+  else -> false
+}
+
+private fun String.canonicalKey(): String =
+  lowercase().replace(Regex("[^a-z0-9]"), "")
+
+private fun String.isProhibitedSecretKey(): Boolean =
+  endsWith("keysecret") || endsWith("secretkey")

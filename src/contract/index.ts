@@ -1,9 +1,4 @@
-import type { JsonObject, RazorpayCustomUIErrorCode } from '../types';
-import {
-  RAZORPAY_CUSTOM_UI_ERROR_CODES,
-  RazorpayCustomUIError,
-} from '../types';
-import { filterPublicCallbackData } from './payments';
+import { RazorpayCustomUIError } from '../types';
 
 export { serializePaymentRequest } from './payments';
 export { serializePaymentMethodsOptions } from './discovery';
@@ -24,14 +19,10 @@ export {
   serializeUpiTurboSuccessRequest,
   serializeUpiTurboTpvRequest,
 } from './upiTurbo';
-
-type NativeErrorShape = {
-  code?: string;
-  message?: string;
-  details?: JsonObject | null;
-  /** React Native exposes Promise rejection metadata under this key. */
-  userInfo?: JsonObject | null;
-};
+export {
+  toAndroidRazorpayCustomUIError,
+  toRazorpayCustomUIError,
+} from './nativeErrors';
 
 export const operations = {
   sdkVersions: 'sdk.getVersions.v1',
@@ -75,29 +66,4 @@ export function assertNonEmpty(value: unknown, field: string): void {
       `${field} must not be empty.`
     );
   }
-}
-
-export function toRazorpayCustomUIError(error: unknown): RazorpayCustomUIError {
-  if (error instanceof RazorpayCustomUIError) return error;
-  const native = error as NativeErrorShape | null;
-  const code = isKnownErrorCode(native?.code) ? native.code : 'E_SDK';
-  const details = native?.details ?? native?.userInfo;
-  return new RazorpayCustomUIError(
-    code,
-    native?.message || 'Razorpay could not complete the operation.',
-    isJsonObject(details) ? filterPublicCallbackData(details) : undefined
-  );
-}
-
-function isJsonObject(value: unknown): value is JsonObject {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isKnownErrorCode(
-  code: string | undefined
-): code is RazorpayCustomUIErrorCode {
-  return (
-    typeof code === 'string' &&
-    RAZORPAY_CUSTOM_UI_ERROR_CODES.has(code as RazorpayCustomUIErrorCode)
-  );
 }

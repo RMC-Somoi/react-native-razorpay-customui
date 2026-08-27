@@ -12,7 +12,11 @@ vi.mock('react-native', () => ({
 
 import { createRazorpayCustomUI } from '../client/index.android';
 import { createRazorpayCustomUI as createIOSRazorpayCustomUI } from '../client/index.ios';
-import { readIOSFixture } from './nativeFixtures';
+import { readAndroidFixture, readIOSFixture } from './nativeFixtures';
+
+const paymentSuccessRedactedFixture = readAndroidFixture(
+  'payment-success-redacted'
+);
 
 const cardOtpCancelFixture = readIOSFixture('card-otp-cancel');
 const cardOtpRedirectSuccessFixture = readIOSFixture(
@@ -103,9 +107,11 @@ describe('native client transport mapping', () => {
     );
     expect(lastPayload()).toEqual({ keyId: 'rzp_test_123', recurring: true });
 
-    nativeInvoke.mockResolvedValueOnce('{"isValid":true,"data":{"vpa":"ok"}}');
+    nativeInvoke.mockResolvedValueOnce(
+      '{"isValid":true,"data":{"success":true}}'
+    );
     await expect(client.upi.validateVpa('customer@okaxis')).resolves.toEqual({
-      data: { vpa: 'ok' },
+      data: { success: true },
       isValid: true,
     });
     expect(nativeInvoke).toHaveBeenLastCalledWith(
@@ -350,14 +356,7 @@ describe('native client transport mapping', () => {
   });
 
   test('maps payment submission and decodes its Android callback', async () => {
-    nativeInvoke.mockResolvedValueOnce(
-      JSON.stringify({
-        data: { source: 'android' },
-        orderId: 'order_123',
-        paymentId: 'pay_123',
-        signature: 'signature',
-      })
-    );
+    nativeInvoke.mockResolvedValueOnce(paymentSuccessRedactedFixture);
     const client = createRazorpayCustomUI({ keyId: 'rzp_test_123' });
 
     await expect(
@@ -370,10 +369,18 @@ describe('native client transport mapping', () => {
         vpa: 'customer@bank',
       })
     ).resolves.toMatchObject({
-      data: { source: 'android' },
+      data: {
+        events: [
+          { metadata: { status: 'verified' }, status: 'authorized' },
+          [{ reason: 'declined' }],
+        ],
+        metadata: { status: 'authorized' },
+        method: 'upi',
+        status: 'captured',
+      },
       razorpayOrderId: 'order_123',
       razorpayPaymentId: 'pay_123',
-      razorpaySignature: 'signature',
+      razorpaySignature: 'signature_secret',
     });
     expect(nativeInvoke).toHaveBeenLastCalledWith(
       'payments.submit.v1',
@@ -467,6 +474,31 @@ describe('native client transport mapping', () => {
   ])('preserves native state error %s', async (code, invokeClient) => {
     nativeInvoke.mockRejectedValueOnce({ code, message: 'Native OTP error.' });
     await expect(invokeClient()).rejects.toMatchObject({ code });
+  });
+
+  test('uses platform-specific native error detail policies', async () => {
+    const nativeError = {
+      code: 'E_PAYMENT_FAILED',
+      message: 'Payment failed.',
+      userInfo: {
+        sdkCode: 5,
+        data: { events: [{ status: 'declined' }], reason: 'declined' },
+      },
+    };
+
+    nativeInvoke.mockRejectedValueOnce(nativeError);
+    await expect(
+      createRazorpayCustomUI({ keyId: 'rzp_test_123' }).sdk.getVersions()
+    ).rejects.toMatchObject({
+      details: nativeError.userInfo,
+    });
+
+    nativeInvoke.mockRejectedValueOnce(nativeError);
+    await expect(
+      createIOSRazorpayCustomUI({ keyId: 'rzp_test_123' }).sdk.getVersions()
+    ).rejects.toMatchObject({
+      details: { sdkCode: 5 },
+    });
   });
 
   test.each([

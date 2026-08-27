@@ -21,7 +21,13 @@ import {
   decodeUpiGPayRegistration,
   decodeUpiVpaValidation,
 } from '../contract/android';
+import { toAndroidRazorpayCustomUIError } from '../contract';
 import { RazorpayCustomUIError } from '../types';
+import { readAndroidFixture } from './nativeFixtures';
+
+const paymentSuccessRedactedFixture = readAndroidFixture(
+  'payment-success-redacted'
+);
 
 describe('Android discovery and validation contract', () => {
   test('decodes the pinned ApplicationDetails fields into stable UPI apps', () => {
@@ -88,9 +94,9 @@ describe('Android discovery and validation contract', () => {
       ios: null,
     });
     expect(
-      decodeUpiVpaValidation('{"isValid":true,"data":{"vpa":"ok"}}')
+      decodeUpiVpaValidation('{"isValid":true,"data":{"success":true}}')
     ).toEqual({
-      data: { vpa: 'ok' },
+      data: { success: true },
       isValid: true,
     });
     expect(decodeUpiGPayRegistration('{"isRegistered":false}')).toEqual({
@@ -125,6 +131,14 @@ describe('Android discovery and validation contract', () => {
     expect(() => decodeUpiVpaValidation('{"isValid":true}')).toThrow(
       RazorpayCustomUIError
     );
+    expect(() =>
+      decodeUpiVpaValidation(
+        '{"isValid":true,"data":{"success":true,"vpa":"customer@upi"}}'
+      )
+    ).toThrow(RazorpayCustomUIError);
+    expect(() =>
+      decodeUpiVpaValidation('{"isValid":true,"data":{"success":false}}')
+    ).toThrow(RazorpayCustomUIError);
     expect(() => decodeUpiGPayRegistration('{"isRegistered":"yes"}')).toThrow(
       RazorpayCustomUIError
     );
@@ -199,31 +213,58 @@ describe('Android discovery and validation contract', () => {
     );
   });
 
-  test('decodes PaymentData fields and redacts sensitive raw values', () => {
-    expect(
-      decodePaymentSuccess(
-        JSON.stringify({
-          data: {
-            contact: '9000000000',
-            method: 'upi',
-            nested: { token: 'token_secret', visible: true },
-            razorpay_payment_id: 'pay_123',
-            vpa: 'customer@bank',
-          },
-          orderId: 'order_123',
-          paymentId: 'pay_123',
-          signature: 'signature',
-        })
-      )
-    ).toEqual({
+  test('validates the native-redacted payment fixture without filtering it again', () => {
+    expect(decodePaymentSuccess(paymentSuccessRedactedFixture)).toEqual({
       data: {
         method: 'upi',
-        razorpay_payment_id: 'pay_123',
+        status: 'captured',
+        events: [
+          { status: 'authorized', metadata: { status: 'verified' } },
+          [{ reason: 'declined' }],
+        ],
+        metadata: { status: 'authorized' },
       },
       razorpayOrderId: 'order_123',
       razorpayPaymentId: 'pay_123',
-      razorpaySignature: 'signature',
+      razorpaySignature: 'signature_secret',
     });
+  });
+
+  test('preserves only JSON-safe Android native error details', () => {
+    expect(
+      toAndroidRazorpayCustomUIError({
+        code: 'E_PAYMENT_FAILED',
+        message: 'Payment failed.',
+        userInfo: {
+          sdkCode: 5,
+          data: {
+            events: [{ status: 'declined' }],
+            reason: 'declined',
+          },
+        },
+      })
+    ).toMatchObject({
+      code: 'E_PAYMENT_FAILED',
+      details: {
+        sdkCode: 5,
+        data: {
+          events: [{ status: 'declined' }],
+          reason: 'declined',
+        },
+      },
+    });
+
+    expect(
+      toAndroidRazorpayCustomUIError({
+        code: 'E_SDK',
+        message: 'Invalid details.',
+        userInfo: {
+          sdkCode: 5,
+          data: { status: 'declined' },
+          unexpected: 'must not cross',
+        },
+      }).details
+    ).toBeUndefined();
   });
 
   test('rejects malformed Android PaymentData envelopes', () => {

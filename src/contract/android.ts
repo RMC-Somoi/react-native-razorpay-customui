@@ -23,7 +23,7 @@ import {
 } from './cards';
 import { decodePaymentMethodsObject } from './discovery';
 import { operations } from './index';
-import { decodePaymentSuccessEnvelope } from './payments';
+import { decodeAndroidPaymentSuccessEnvelope } from './payments';
 import {
   decodeJson,
   invalidResponse,
@@ -35,8 +35,8 @@ import { decodeLogoUrlObject } from './assets';
 import { decodeRecommendationsObject } from './recommendations';
 import { decodeSubscriptionAmountObject } from './subscriptions';
 import {
+  decodeAndroidUpiVpaValidationObject,
   decodeUpiGPayRegistrationObject,
-  decodeUpiVpaValidationObject,
 } from './upi';
 import {
   decodeUpiTurboDataObject,
@@ -98,7 +98,7 @@ export function decodeUpiVpaValidation(json: string): UpiVpaValidation {
   return decodeJson(
     json,
     operations.upiValidateVpa,
-    decodeUpiVpaValidationObject
+    decodeAndroidUpiVpaValidationObject
   );
 }
 
@@ -201,6 +201,6 @@ export function decodePaymentSuccess(json: string): PaymentSuccess {
   return decodeJson(
     json,
     operations.paymentsSubmit,
-    decodePaymentSuccessEnvelope
+    decodeAndroidPaymentSuccessEnvelope
   );
 }

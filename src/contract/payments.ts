@@ -87,6 +87,20 @@ export function filterPublicCallbackData(data: JsonObject): JsonObject {
 }
 
 export function decodePaymentSuccessEnvelope(value: unknown): PaymentSuccess {
+  return decodePaymentSuccess(value, (data) => filterPublicCallbackData(data));
+}
+
+/** Decodes data that Android has already passed through PaymentEnvelope. */
+export function decodeAndroidPaymentSuccessEnvelope(
+  value: unknown
+): PaymentSuccess {
+  return decodePaymentSuccess(value, (data) => data);
+}
+
+function decodePaymentSuccess(
+  value: unknown,
+  decodeData: (data: JsonObject) => JsonObject
+): PaymentSuccess {
   const callback = requireJsonObject(value, 'payment success');
   const paymentId = readRequiredString(
     callback,
@@ -105,7 +119,7 @@ export function decodePaymentSuccessEnvelope(value: unknown): PaymentSuccess {
     razorpayPaymentId: paymentId,
     ...(orderId === undefined ? {} : { razorpayOrderId: orderId }),
     ...(signature === undefined ? {} : { razorpaySignature: signature }),
-    data: filterPublicCallbackData(data),
+    data: decodeData(data),
   };
 }
 

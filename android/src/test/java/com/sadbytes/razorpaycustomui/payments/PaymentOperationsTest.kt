@@ -68,7 +68,7 @@ class PaymentOperationsTest {
   }
 
   @Test
-  fun `payment data allowlist drops aliases unknown keys and sensitive values in arrays`() {
+  fun `payment data allowlist produces the TypeScript contract fixture`() {
     val SDK = FakePaymentSdk().apply {
       success = PaymentCallbackData(
         paymentId = "pay_123",
@@ -93,12 +93,12 @@ class PaymentOperationsTest {
             "unknownNativeField":"must_not_cross",
             "card":"4111111111111111",
             "data":"4111111111111111",
-            "metadata":"123456",
             "events":[
               "4111111111111111",
-              {"status":"authorized","otp":"123456","unknown":"drop"},
+              {"status":"authorized","metadata":{"status":"verified","token":"secret"},"otp":"123456","unknown":"drop"},
               [{"reason":"declined","account-number":"1234"}]
-            ]
+            ],
+            "metadata":{"status":"authorized","token":"secret"}
           }""".trimIndent(),
         ),
       )
@@ -106,6 +106,11 @@ class PaymentOperationsTest {
 
     val envelope = JSONObject(dispatch("""{"method":"upi"}""", SDK).value!!)
     val data = envelope.getJSONObject("data")
+    val expected = checkNotNull(
+      javaClass.getResourceAsStream("/fixtures/payment-success-redacted.json"),
+    ).bufferedReader().use { JSONObject(it.readText()) }
+
+    assertEquals(expected.toString(), envelope.toString())
 
     assertEquals("signature_secret", envelope.getString("signature"))
     assertEquals("upi", data.getString("method"))
@@ -125,10 +130,13 @@ class PaymentOperationsTest {
     assertFalse(data.has("unknownNativeField"))
     assertFalse(data.has("card"))
     assertFalse(data.has("data"))
-    assertFalse(data.has("metadata"))
+    assertEquals("authorized", data.getJSONObject("metadata").getString("status"))
+    assertFalse(data.getJSONObject("metadata").has("token"))
     assertEquals(2, data.getJSONArray("events").length())
     val firstEvent = data.getJSONArray("events").getJSONObject(0)
     assertEquals("authorized", firstEvent.getString("status"))
+    assertEquals("verified", firstEvent.getJSONObject("metadata").getString("status"))
+    assertFalse(firstEvent.getJSONObject("metadata").has("token"))
     assertFalse(firstEvent.has("otp"))
     assertFalse(firstEvent.has("unknown"))
     val nestedEvent = data.getJSONArray("events").getJSONArray(1).getJSONObject(0)

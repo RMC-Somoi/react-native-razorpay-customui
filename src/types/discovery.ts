@@ -37,6 +37,10 @@ export interface CardValidation {
 
 export interface UpiVpaValidation {
   isValid: boolean;
+  /**
+   * @deprecated Use `isValid`. Kept for source compatibility and limited to
+   * non-identifying native status metadata.
+   */
   data: JsonObject;
 }
 

@@ -1,0 +1,25 @@
+{
+  "paymentId": "pay_123",
+  "data": {
+    "method": "upi",
+    "status": "captured",
+    "events": [
+      {
+        "status": "authorized",
+        "metadata": {
+          "status": "verified"
+        }
+      },
+      [
+        {
+          "reason": "declined"
+        }
+      ]
+    ],
+    "metadata": {
+      "status": "authorized"
+    }
+  },
+  "orderId": "order_123",
+  "signature": "signature_secret"
+}

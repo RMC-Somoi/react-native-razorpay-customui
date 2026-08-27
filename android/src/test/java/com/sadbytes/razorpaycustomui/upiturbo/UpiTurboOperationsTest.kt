@@ -13,6 +13,7 @@ import com.sadbytes.razorpaycustomui.lifecycle.TimeoutCancellation
 import com.sadbytes.razorpaycustomui.sdk.PaymentCallbackData
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -142,6 +143,51 @@ class UpiTurboOperationsTest {
     assertEquals("E_INVALID_ARGUMENT", invalidAction.error?.code)
     assertEquals("E_INVALID_ARGUMENT", missingRequired.error?.code)
     assertEquals("E_INVALID_ARGUMENT", nestedOptions.error?.code)
+  }
+
+  @Test
+  fun `semantic responses use a UPI Turbo specific allowlist`() {
+    val adapter = FakeUpiTurboAdapter().apply {
+      jsonSuccess = JSONObject(
+        """{
+          "operation":"accounts:getLinked",
+          "status":"linked",
+          "linked":true,
+          "balance":"1000",
+          "pin":"set",
+          "configured":true,
+          "mandate":"created",
+          "vpa":"customer@upi",
+          "sessionToken":"session_secret",
+          "contact":"9000000000",
+          "success":true,
+          "account":{"id":"account_1"},
+          "metadata":{"status":"linked"},
+          "unknown":"drop"
+        }""".trimIndent(),
+      )
+    }
+    val bridge = TurboBridge(adapter)
+    bridge.dispatch(adapter, UpiTurboOperations.OPERATION_INITIALIZE, """{"sessionToken":"session_token"}""")
+
+    val target = bridge.dispatch(
+      adapter,
+      UpiTurboOperations.OPERATION_ACCOUNTS,
+      """{"action":"getLinked"}""",
+    )
+    val data = JSONObject(target.value!!).getJSONObject("data")
+
+    assertEquals("accounts:getLinked", data.getString("operation"))
+    assertEquals("linked", data.getString("status"))
+    assertEquals(true, data.getBoolean("linked"))
+    assertEquals("1000", data.getString("balance"))
+    assertEquals("set", data.getString("pin"))
+    assertEquals(true, data.getBoolean("configured"))
+    assertEquals("created", data.getString("mandate"))
+    assertEquals(7, data.length())
+    for (key in listOf("vpa", "sessionToken", "contact", "success", "account", "metadata", "unknown")) {
+      assertFalse(data.has(key))
+    }
   }
 
   @Test
@@ -598,6 +644,7 @@ private class FakeUpiTurboAdapter : UpiTurboHostAdapter {
   var paymentSuccess = PaymentCallbackData("pay_turbo", null, null, JSONObject("""{"status":"captured"}"""))
   var jsonError: NativeAdapterError? = null
   var paymentError: NativeAdapterError? = null
+  var jsonSuccess: JSONObject? = null
   var holdPayment = false
   var throwOnPayment = false
   val optionsByOperation = mutableMapOf<String, JSONObject>()
@@ -672,7 +719,7 @@ private class FakeUpiTurboAdapter : UpiTurboHostAdapter {
     val failure = jsonError
     if (failure == null) {
       callback.onSuccess(
-        JSONObject()
+        jsonSuccess ?: JSONObject()
           .put("operation", "$capability:$action")
           .put("token", "adapter-secret"),
       )

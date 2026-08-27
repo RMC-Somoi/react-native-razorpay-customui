@@ -15,7 +15,6 @@ import com.sadbytes.razorpaycustomui.lifecycle.TimedOperation
 import com.sadbytes.razorpaycustomui.lifecycle.TimeoutCancellation
 import com.sadbytes.razorpaycustomui.payments.adapterPaymentFailure
 import com.sadbytes.razorpaycustomui.payments.paymentSuccessEnvelope
-import com.sadbytes.razorpaycustomui.payments.filterPublicPaymentData
 import com.sadbytes.razorpaycustomui.sdk.PaymentCallbackData
 import org.json.JSONObject
 
@@ -300,7 +299,7 @@ class UpiTurboOperations(
     override fun onSuccess(data: JSONObject) {
       operation.resolve(
         JSONObject()
-          .put("data", filterPublicPaymentData(JSONObject(data.toString())))
+          .put("data", filterPublicUpiTurboData(data))
           .toString(),
       )
     }
@@ -410,6 +409,32 @@ class UpiTurboOperations(
       }
     }
     if (shouldDestroy) adapter?.destroySafely()
+  }
+}
+
+private val publicUpiTurboDataKeys = setOf(
+  "balance",
+  "configured",
+  "linked",
+  "mandate",
+  "operation",
+  "pin",
+  "status",
+)
+
+/**
+ * UPI Turbo results are opaque plugin dictionaries. Expose only the semantic
+ * fields the public contract currently exercises, and keep payment metadata
+ * policy out of this capability.
+ */
+private fun filterPublicUpiTurboData(data: JSONObject): JSONObject = JSONObject().also { filtered ->
+  data.keys().forEach { key ->
+    if (key in publicUpiTurboDataKeys) {
+      val value = data.opt(key)
+      if (value == JSONObject.NULL || value is Boolean || value is Number || value is String) {
+        filtered.put(key, value)
+      }
+    }
   }
 }
 

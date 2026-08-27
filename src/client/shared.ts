@@ -19,7 +19,6 @@ import {
   serializeUpiTurboPinRequest,
   serializeUpiTurboSuccessRequest,
   serializeUpiTurboTpvRequest,
-  toRazorpayCustomUIError,
 } from '../contract';
 import type {
   AssetLogo,
@@ -68,19 +67,24 @@ type PlatformContract = {
   decodeUpiTurboData(json: string): UpiTurboDataResult;
   decodeUpiTurboSuccess(json: string): UpiTurboSuccess;
   decodeUpiVpaValidation(json: string): UpiVpaValidation;
+  convertNativeError(error: unknown): RazorpayCustomUIError;
 };
 
-async function invoke(operation: string, payload: JsonObject): Promise<string> {
-  const safePayload = assertJsonObjectInput(payload, 'request');
-  assertNoServerSecretKeys(safePayload);
-  try {
-    return await NativeRazorpayCustomUI.invoke(
-      operation,
-      JSON.stringify(safePayload)
-    );
-  } catch (error) {
-    throw toRazorpayCustomUIError(error);
-  }
+function createInvoker(
+  convertNativeError: (error: unknown) => RazorpayCustomUIError
+) {
+  return async (operation: string, payload: JsonObject): Promise<string> => {
+    const safePayload = assertJsonObjectInput(payload, 'request');
+    assertNoServerSecretKeys(safePayload);
+    try {
+      return await NativeRazorpayCustomUI.invoke(
+        operation,
+        JSON.stringify(safePayload)
+      );
+    } catch (error) {
+      throw convertNativeError(error);
+    }
+  };
 }
 
 function rejectUnavailable(capability: string): Promise<never> {
@@ -97,6 +101,7 @@ export function createNativeClient(
   platform: PlatformContract
 ): RazorpayCustomUIClient {
   assertNonEmpty(config?.keyId, 'keyId');
+  const invoke = createInvoker(platform.convertNativeError);
   const withKey = (payload: JsonObject = {}): JsonObject => ({
     ...payload,
     keyId: config.keyId,

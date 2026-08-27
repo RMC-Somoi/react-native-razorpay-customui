@@ -18,12 +18,14 @@ import {
   decodeUpiVpaValidation,
 } from '../contract/ios';
 import type { RazorpayCustomUIClient, RazorpayCustomUIConfig } from '../types';
+import { toRazorpayCustomUIError } from '../contract';
 import { createNativeClient } from './shared';
 
 export function createRazorpayCustomUI(
   config: RazorpayCustomUIConfig
 ): RazorpayCustomUIClient {
   return createNativeClient(config, {
+    convertNativeError: toRazorpayCustomUIError,
     decodeCardOtpCancel,
     decodeCardOtpData,
     decodeCardOtpEligibility,

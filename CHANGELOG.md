@@ -36,6 +36,9 @@
 - Reject recursive Key Secret aliases before the native SDK boundary and filter
   native success and error dictionaries through fail-closed recursive
   allowlists.
+- Make Android payment redaction authoritative at the native boundary, preserve
+  native-approved nested payment metadata in TypeScript, and use separate
+  fail-closed policies for UPI Turbo results, VPA status data, and errors.
 - Validate payment amounts, currencies, method-specific fields, SDK envelopes,
   payment identifiers, error codes, and JSON-safe values at runtime.
 - Require card CVV and method-specific payment fields in the public TypeScript

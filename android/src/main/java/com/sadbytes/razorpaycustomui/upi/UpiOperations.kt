@@ -44,7 +44,7 @@ class UpiOperations(
           operation.resolve(
             JSONObject()
               .put("isValid", isValid)
-              .put("data", JSONObject(data.toString()))
+              .put("data", JSONObject().put("success", isValid))
               .toString(),
           )
         }

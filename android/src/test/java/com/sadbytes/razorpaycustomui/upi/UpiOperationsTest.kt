@@ -21,7 +21,7 @@ import org.mockito.Mockito.`when`
 
 class UpiOperationsTest {
   @Test
-  fun `validate VPA returns exact envelope and releases SDK`() {
+  fun `validate VPA returns only non-identifying status data and releases SDK`() {
     val SDK = FakeUpiSdk().apply {
       vpaResponse = JSONObject("""{"success":true,"name":"A Customer","vpa":"redacted@upi"}""")
     }
@@ -33,7 +33,10 @@ class UpiOperationsTest {
 
     val value = JSONObject(target.value!!)
     assertEquals(true, value.getBoolean("isValid"))
-    assertEquals("A Customer", value.getJSONObject("data").getString("name"))
+    assertEquals(true, value.getJSONObject("data").getBoolean("success"))
+    assertEquals(1, value.getJSONObject("data").length())
+    assertEquals(false, target.value!!.contains("A Customer"))
+    assertEquals(false, target.value!!.contains("redacted@upi"))
     assertEquals("customer@upi", SDK.vpa)
     assertEquals(1, SDK.releaseCount)
     assertEquals(1, target.settlementCount)

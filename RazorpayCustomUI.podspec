@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   s.license      = package["license"]
   s.authors      = package["author"]
 
-  # React Native 0.86.0 is the only claimed peer and requires iOS 15.1.
+  # Keep one deployment target across the supported React Native range.
   s.platforms    = { :ios => "15.1" }
   s.source       = {
     :git => "https://github.com/sadbytes/react-native-razorpay-customui.git",

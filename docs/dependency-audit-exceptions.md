@@ -14,7 +14,7 @@ cannot update it today and what ends the exception.
 Dependency path:
 
 ```text
-react-native 0.86.0 / @react-native/metro-config 0.86.0
+react-native / @react-native/metro-config
   -> metro 0.84.4
     -> image-size ^1.0.2
       -> image-size 1.2.1

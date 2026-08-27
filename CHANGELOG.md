@@ -41,12 +41,11 @@
   malformed SDK or plugin values reject safely instead of raising Objective-C
   exceptions or crossing the bridge as unchecked shapes.
 - Pin Android Custom UI `3.10.15`, Android Core `1.0.18`, iOS Custom UI `2.2.1`,
-  and iOS Core `1.0.9` exactly. Pin React Native compatibility to `0.86.0` while
-  the New Architecture build matrix remains version-specific.
-- Align React and Node compatibility metadata with React Native 0.86.0 instead
-  of accepting combinations that its own peer and engine ranges reject.
-- Align the CocoaPods deployment target and documented device matrix with React
-  Native 0.86.0's iOS 15.1 minimum.
+  and iOS Core `1.0.9` exactly. Declare one React Native compatibility range,
+  `>=0.79.0`, for the package, development workspace, example, and fixtures.
+- Align React and Node compatibility metadata with the React Native 0.79.0
+  floor. Support React 19 and Node 18 or newer.
+- Set the CocoaPods deployment target and documented device matrix to iOS 15.1.
 - Add public API compile fixtures, a 32-operation native coverage manifest,
   package-content checks, dependency audit policy, Android release tests, and
   Linux-runnable iOS Foundation tests in CI.

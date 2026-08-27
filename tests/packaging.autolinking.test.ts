@@ -21,9 +21,16 @@ const require = createRequire(import.meta.url);
 const packageRoot = path.resolve(__dirname, '..');
 const packageJsonPath = path.join(packageRoot, 'package.json');
 const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {
+  devDependencies?: Record<string, string>;
   files?: string[];
   name: string;
+  peerDependencies?: Record<string, string>;
   version: string;
+};
+const examplePackageJson = JSON.parse(
+  readFileSync(path.join(packageRoot, 'example', 'package.json'), 'utf8')
+) as {
+  dependencies?: Record<string, string>;
 };
 let packedFilesCache: string[] | undefined;
 
@@ -65,6 +72,12 @@ function copyPackedFilesInto(
 }
 
 describe('published package autolinking', () => {
+  test('uses one React Native compatibility range', () => {
+    expect(packageJson.devDependencies?.['react-native']).toBe('>=0.79.0');
+    expect(packageJson.peerDependencies?.['react-native']).toBe('>=0.79.0');
+    expect(examplePackageJson.dependencies?.['react-native']).toBe('>=0.79.0');
+  });
+
   test('packs native dependency entry files for real-file installs', () => {
     expect(packageJson.files).not.toContain('react-native.config.js');
 
@@ -127,7 +140,7 @@ describe('published package autolinking', () => {
       const appPackageJson = {
         dependencies: {
           [packageJson.name]: packageJson.version,
-          'react-native': '0.86.0',
+          'react-native': '>=0.79.0',
         },
         private: true,
       };

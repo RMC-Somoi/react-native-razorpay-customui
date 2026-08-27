@@ -155,7 +155,7 @@
           and the new New Architecture foundation, <code>react-native-razorpay-customui</code>.
         </p>
         <div class="meta">
-          <span class="pill">React Native 0.86 example</span>
+          <span class="pill">React Native &gt;=0.79 example</span>
           <span class="pill">Codegen TurboModule</span>
           <span class="pill">Android SDK 3.10.15</span>
           <span class="pill">iOS CocoaPod 2.2.1</span>
@@ -261,7 +261,7 @@ const result = await razorpay.payments.submit(request);</pre>
           <article class="card"><div class="number">04</div><h3>No payment payload logging</h3><p>The legacy JavaScript prints the entire options payload before payment. That can expose contact and payment fields. The new project forbids logging PAN, CVV, VPA, OTP, contact data, signatures, or raw payloads.</p></article>
           <article class="card"><div class="number">05</div><h3>No caller-object mutation</h3><p>Legacy <code>open</code> mutates the merchant’s options object by adding <code>FRAMEWORK</code>. The new serializer creates a fresh native payload and gives typed fields precedence over passthrough options.</p></article>
           <article class="card"><div class="number">06</div><h3>Cross-platform normalization</h3><p>The old package emits different iOS and Android UPI shapes; iOS can nest an app record under <code>appName</code>. The new contract owns one normalized <code>UpiApp</code> model and preserves unrecognized fields in <code>raw</code>.</p></article>
-          <article class="card"><div class="number">07</div><h3>New Architecture by construction</h3><p>The old module uses <code>ReactContextBaseJavaModule</code>, <code>RCT_EXPORT_METHOD</code>, and event emitters. The new package has a generated TurboModule interface and successfully compiles through React Native 0.86 Codegen.</p></article>
+          <article class="card"><div class="number">07</div><h3>New Architecture by construction</h3><p>The old module uses <code>ReactContextBaseJavaModule</code>, <code>RCT_EXPORT_METHOD</code>, and event emitters. The new package supports React Native 0.79 or newer through a generated TurboModule interface.</p></article>
           <article class="card"><div class="number">08</div><h3>Reproducible native inputs</h3><p>Native SDK versions are exact pins, the Bun lockfile is committed, and the build has frozen install support. SDK updates require a refreshed binary API inventory and device verification.</p></article>
           <article class="card"><div class="number">09</div><h3>Lifecycle is an explicit invariant</h3><p>The roadmap requires one active payment, <code>E_BUSY</code> for concurrency, host checks, bridge invalidation handling, reference cleanup, and deterministic cancellation—not incidental emitter behavior.</p></article>
           <article class="card"><div class="number">10</div><h3>Tests and release gates exist first</h3><p>Strict TypeScript, Vitest contract tests, lint, package build, Codegen, Android library build, full example APK, CI, security rules, and ordered implementation issues are present before payment code lands.</p></article>

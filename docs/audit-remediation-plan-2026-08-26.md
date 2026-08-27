@@ -25,7 +25,7 @@ passed without the required environment.
 | M-01    | Exact source pins and interface audit complete                     | CocoaPods install, archive, simulator, and device checks           |
 | M-02    | Complete                                                           | None beyond supported payment device flows                         |
 | M-03    | Complete                                                           | Observe CI cache invalidation once in the hosted runner            |
-| M-04    | Claim narrowed to tested React Native `0.86.0`                     | Expand only with new consumer fixtures                             |
+| M-04    | One React Native compatibility range declared: `>=0.79.0`          | Validate the range through normal consumer release checks          |
 | M-05    | Patched where possible; two exact Metro exceptions documented      | Remove exceptions when upstream ships a fix                        |
 | M-06    | Adapter contracts, ownership, security rules, and fakes complete   | Real plugin/account acceptance                                     |
 | M-07    | Shared lifecycle/filter modules and 32-operation manifest complete | None beyond platform release gates                                 |

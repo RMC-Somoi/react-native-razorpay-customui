@@ -156,7 +156,10 @@ describe('published package autolinking', () => {
     expect(buildGradle.match(/3\.10\.15/g)).toHaveLength(1);
     expect(buildGradle).toContain('customUiSdkVersion: "3.10.15"');
     expect(buildGradle).toContain(
-      'implementation "com.razorpay:customui-core:${RazorpayCustomUI.customUiSdkVersion}"'
+      'implementation("com.razorpay:customui-core")'
+    );
+    expect(buildGradle).toContain(
+      'strictly(RazorpayCustomUI.customUiSdkVersion)'
     );
     expect(buildGradle).toContain(
       'buildConfigField "String", "RAZORPAY_CUSTOM_UI_SDK_VERSION", "\\"${RazorpayCustomUI.customUiSdkVersion}\\""'

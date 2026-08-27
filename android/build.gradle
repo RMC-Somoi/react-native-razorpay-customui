@@ -50,7 +50,11 @@ android {
 
 dependencies {
   implementation "com.facebook.react:react-android"
-  implementation "com.razorpay:customui-core:${RazorpayCustomUI.customUiSdkVersion}"
+  implementation("com.razorpay:customui-core") {
+    version {
+      strictly(RazorpayCustomUI.customUiSdkVersion)
+    }
+  }
 
   testImplementation "junit:junit:4.13.2"
   testImplementation "org.json:json:20240303"

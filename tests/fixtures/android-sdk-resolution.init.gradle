@@ -1,0 +1,117 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ModuleComponentSelector
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+
+def fixtureScript = gradle.startParameter.initScripts.find {
+  it.name == "android-sdk-resolution.init.gradle"
+}
+def fixtureRepository = new File(fixtureScript.parentFile, "android-sdk-resolution-maven")
+def sdkProjectPath = ":sadbytes_react-native-razorpay-customui"
+def competingVersionProperty = "razorpayCustomUiCompetingSdkVersion"
+
+gradle.beforeProject { project ->
+  project.repositories.maven {
+    name = "razorpayCustomUiResolutionFixture"
+    url = fixtureRepository
+  }
+
+  if (project.path != ":app") {
+    return
+  }
+
+  gradle.projectsEvaluated {
+    def competingVersion = project.findProperty(competingVersionProperty)
+    if (competingVersion == null) {
+      throw new GradleException("Missing -P${competingVersionProperty}=<version>")
+    }
+
+    def runtimeClasspath = project.configurations.debugRuntimeClasspath
+    def conflictConfiguration = project.configurations.create(
+      "razorpayCustomUiSdkConflict"
+    ) {
+      canBeConsumed = false
+      canBeResolved = true
+      extendsFrom(runtimeClasspath)
+    }
+    runtimeClasspath.attributes.keySet().each { attribute ->
+      conflictConfiguration.attributes.attribute(
+        attribute,
+        runtimeClasspath.attributes.getAttribute(attribute)
+      )
+    }
+    project.dependencies.add(
+      conflictConfiguration.name,
+      "com.razorpay:customui-core:${competingVersion}"
+    )
+
+    project.tasks.register("verifyRazorpayCustomUiSdkResolution") {
+      dependsOn("${sdkProjectPath}:generateDebugBuildConfig")
+
+      doLast {
+        def sdkProject = project.rootProject.project(sdkProjectPath)
+        def expectedVersion = sdkProject.ext.RazorpayCustomUI.customUiSdkVersion
+        def selectedVersions = runtimeClasspath
+          .incoming
+          .resolutionResult
+          .allComponents
+          .findAll { component ->
+            component.id instanceof ModuleComponentIdentifier &&
+              component.id.group == "com.razorpay" &&
+              component.id.module == "customui-core"
+          }
+          .collect { component -> component.id.version }
+
+        if (selectedVersions != [expectedVersion]) {
+          throw new GradleException(
+            "Expected customui-core ${expectedVersion}, resolved ${selectedVersions}"
+          )
+        }
+
+        def conflictResolution = conflictConfiguration.incoming.resolutionResult
+        def conflictSelectedVersions = conflictResolution.allComponents
+          .findAll { component ->
+            component.id instanceof ModuleComponentIdentifier &&
+              component.id.group == "com.razorpay" &&
+              component.id.module == "customui-core"
+          }
+          .collect { component -> component.id.version }
+        def rejectedCompetingRequests = conflictResolution.allDependencies
+          .findAll { dependency ->
+            dependency instanceof UnresolvedDependencyResult &&
+              dependency.attempted instanceof ModuleComponentSelector &&
+              dependency.attempted.group == "com.razorpay" &&
+              dependency.attempted.module == "customui-core" &&
+              dependency.attempted.version == competingVersion.toString()
+          }
+
+        if (!conflictSelectedVersions.isEmpty() || rejectedCompetingRequests.isEmpty()) {
+          throw new GradleException(
+            "Expected competing customui-core ${competingVersion} to fail resolution, " +
+              "resolved ${conflictSelectedVersions}"
+          )
+        }
+
+        def buildConfig = sdkProject.layout.buildDirectory.file(
+          "generated/source/buildConfig/debug/" +
+            "com/sadbytes/razorpaycustomui/BuildConfig.java"
+        ).get().asFile
+        def expectedBuildConfigField =
+          "RAZORPAY_CUSTOM_UI_SDK_VERSION = \"${expectedVersion}\";"
+
+        if (!buildConfig.text.contains(expectedBuildConfigField)) {
+          throw new GradleException(
+            "Generated BuildConfig does not report customui-core ${expectedVersion}"
+          )
+        }
+
+        logger.lifecycle(
+          "Verified customui-core {}; competing request {} was rejected; " +
+            "BuildConfig reports {}",
+          expectedVersion,
+          competingVersion,
+          expectedVersion
+        )
+      }
+    }
+  }
+}

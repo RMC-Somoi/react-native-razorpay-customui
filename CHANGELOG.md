@@ -66,8 +66,9 @@
   exceptions or crossing the bridge as unchecked shapes.
 - Pin Android Custom UI `3.10.15`, Android Core `1.0.18`, iOS Custom UI `2.2.1`,
   and iOS Core `1.0.9` exactly. Source the Android Custom UI version once for
-  dependency resolution and runtime reporting, without allowing a consuming
-  Gradle project to override it.
+  dependency resolution and runtime reporting. Enforce it as a strict Gradle
+  requirement so host and transitive dependencies cannot select another
+  version.
 - Limit public React Native compatibility to the executable 0.86 line,
   `>=0.86.0 <0.87.0`, and pin development and the example to `0.86.0`.
   Match React `^19.2.3`, `@types/react` `^19.1.1`, and Node

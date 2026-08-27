@@ -44,6 +44,7 @@
     "lint": "eslint \"**/*.{js,ts,tsx}\"",
     "test": "vitest",
     "test:ci": "vitest run --coverage",
+    "test:android:sdk-resolution": "cd example/android && ./gradlew --init-script ../../tests/fixtures/android-sdk-resolution.init.gradle :app:verifyRazorpayCustomUiSdkResolution -PrazorpayCustomUiCompetingSdkVersion=3.10.16 --console=plain",
     "audit:ci": "bun audit --ignore=GHSA-w3rx-r6r6-pgpr --ignore=GHSA-5p2g-fcmc-qvqq",
     "test:ios:foundation": "bash scripts/test-ios-foundation.sh",
     "verify": "bun run lint && bun run typecheck && bun run test:ci && bun run build"

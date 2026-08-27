@@ -1,0 +1,192 @@
+import { spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, test } from 'vitest';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const require = createRequire(import.meta.url);
+const packageRoot = path.resolve(__dirname, '..');
+const packageJsonPath = path.join(packageRoot, 'package.json');
+const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {
+  files?: string[];
+  name: string;
+  version: string;
+};
+let packedFilesCache: string[] | undefined;
+
+function getDryRunPackedFiles(): string[] {
+  if (packedFilesCache !== undefined) {
+    return packedFilesCache;
+  }
+
+  const result = spawnSync(
+    'bun',
+    ['pm', 'pack', '--dry-run', '--ignore-scripts'],
+    {
+      cwd: packageRoot,
+      encoding: 'utf8',
+    }
+  );
+
+  expect(result.status, result.stderr || result.stdout).toBe(0);
+
+  packedFilesCache = result.stdout
+    .split('\n')
+    .map((line) => line.match(/^packed\s+\S+\s+(.+)$/)?.[1])
+    .filter((file): file is string => file !== undefined)
+    .sort();
+  return packedFilesCache;
+}
+
+function copyPackedFilesInto(
+  packageInstallRoot: string,
+  files: string[]
+): void {
+  for (const file of files) {
+    const source = path.join(packageRoot, file);
+    const destination = path.join(packageInstallRoot, file);
+
+    mkdirSync(path.dirname(destination), { recursive: true });
+    cpSync(source, destination, { recursive: true });
+  }
+}
+
+describe('published package autolinking', () => {
+  test('packs native dependency entry files for real-file installs', () => {
+    expect(packageJson.files).not.toContain('react-native.config.js');
+
+    const packedFiles = getDryRunPackedFiles();
+
+    expect(packedFiles).not.toContain('react-native.config.js');
+    expect(packedFiles).toContain('RazorpayCustomUI.podspec');
+    expect(packedFiles).toContain('android/build.gradle');
+    expect(packedFiles).toContain('android/src/main/AndroidManifest.xml');
+    expect(packedFiles).toContain(
+      'android/src/main/java/com/razorpaycustomui/RazorpayCustomUIPackage.kt'
+    );
+    expect(packedFiles.some((file) => file.startsWith('src/client/'))).toBe(
+      true
+    );
+    expect(packedFiles.some((file) => file.startsWith('src/contract/'))).toBe(
+      true
+    );
+    expect(packedFiles.some((file) => file.startsWith('src/types/'))).toBe(
+      true
+    );
+    expect(packedFiles).not.toContain(
+      'android/src/test/java/com/razorpaycustomui/lifecycle/RazorpaySdkOwnerTest.kt'
+    );
+    expect(packedFiles.some((file) => file.startsWith('ios/__tests__/'))).toBe(
+      false
+    );
+    expect(packedFiles.some((file) => file.includes('__tests__'))).toBe(false);
+    expect(packedFiles.some((file) => file.startsWith('.agents/'))).toBe(false);
+    expect(packedFiles).toContain('SECURITY.md');
+    expect(packedFiles).toContain('docs/native-dependency-policy.md');
+    expect(packedFiles).toContain('docs/native-plugin-adapters.md');
+    expect(packedFiles).not.toContain('docs/package-audit-2026-08-26.html');
+    expect(packedFiles).not.toContain(
+      'docs/audit-remediation-plan-2026-08-26.md'
+    );
+  });
+
+  test('is visible to React Native autolinking from a packed package directory', () => {
+    const packedFiles = getDryRunPackedFiles();
+    const fixtureRoot = mkdtempSync(
+      path.join(tmpdir(), 'razorpay-customui-autolink-')
+    );
+    const appRoot = path.join(fixtureRoot, 'app');
+    const installedPackageRoot = path.join(
+      appRoot,
+      'node_modules',
+      packageJson.name
+    );
+
+    try {
+      mkdirSync(path.join(appRoot, 'node_modules'), { recursive: true });
+      symlinkSync(
+        path.join(packageRoot, 'node_modules', 'react-native'),
+        path.join(appRoot, 'node_modules', 'react-native'),
+        'dir'
+      );
+      copyPackedFilesInto(installedPackageRoot, packedFiles);
+
+      const appPackageJson = {
+        dependencies: {
+          [packageJson.name]: packageJson.version,
+          'react-native': '0.86.0',
+        },
+        private: true,
+      };
+      const serializedAppPackageJson = `${JSON.stringify(
+        appPackageJson,
+        null,
+        2
+      )}\n`;
+      writeFileSync(
+        path.join(appRoot, 'package.json'),
+        serializedAppPackageJson
+      );
+
+      const loadConfig = require('@react-native-community/cli-config')
+        .default as
+        | ((options: { projectRoot: string }) => {
+            dependencies: Record<
+              string,
+              {
+                platforms: {
+                  android?: {
+                    packageImportPath?: string;
+                    packageInstance?: string;
+                  } | null;
+                  ios?: {
+                    podspecPath?: string;
+                  } | null;
+                };
+                root: string;
+              }
+            >;
+          })
+        | undefined;
+
+      expect(loadConfig).toBeDefined();
+
+      const dependency = loadConfig!({ projectRoot: appRoot }).dependencies[
+        packageJson.name
+      ];
+
+      expect(dependency).toBeDefined();
+      if (dependency === undefined) {
+        throw new Error(
+          `${packageJson.name} was not discovered by autolinking`
+        );
+      }
+
+      expect(dependency.root).toBe(installedPackageRoot);
+      expect(dependency.platforms.android?.packageImportPath).toBe(
+        'import com.razorpaycustomui.RazorpayCustomUIPackage;'
+      );
+      expect(dependency.platforms.android?.packageInstance).toBe(
+        'new RazorpayCustomUIPackage()'
+      );
+      expect(dependency.platforms.ios?.podspecPath).toBe(
+        path.join(installedPackageRoot, 'RazorpayCustomUI.podspec')
+      );
+    } finally {
+      rmSync(fixtureRoot, { force: true, recursive: true });
+    }
+  }, 15000);
+});

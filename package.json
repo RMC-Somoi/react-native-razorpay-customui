@@ -15,17 +15,21 @@
   "files": [
     "src",
     "lib",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "docs/native-dependency-policy.md",
+    "docs/native-plugin-adapters.md",
     "android",
     "ios",
     "cpp",
     "*.podspec",
-    "react-native.config.js",
     "!ios/build",
     "!android/build",
     "!android/gradle",
     "!android/gradlew",
     "!android/gradlew.bat",
     "!android/local.properties",
+    "!android/src/test",
     "!**/__tests__",
     "!**/__fixtures__",
     "!**/__mocks__",
@@ -40,6 +44,8 @@
     "lint": "eslint \"**/*.{js,ts,tsx}\"",
     "test": "vitest",
     "test:ci": "vitest run --coverage",
+    "audit:ci": "bun audit --ignore=GHSA-w3rx-r6r6-pgpr --ignore=GHSA-5p2g-fcmc-qvqq",
+    "test:ios:foundation": "bash scripts/test-ios-foundation.sh",
     "verify": "bun run lint && bun run typecheck && bun run test:ci && bun run build"
   },
   "keywords": [
@@ -86,11 +92,11 @@
     "vitest": "4.1.10"
   },
   "peerDependencies": {
-    "react": "*",
-    "react-native": ">=0.79.0"
+    "react": "^19.2.3",
+    "react-native": "0.86.0"
   },
   "engines": {
-    "node": ">=22.11.0"
+    "node": "^20.19.4 || ^22.13.0 || ^24.3.0 || >=25.0.0"
   },
   "workspaces": [
     "example"

@@ -7,6 +7,6 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/NativeRazorpayCustomUI.ts'],
     },
-    include: ['src/**/__tests__/**/*.test.ts'],
+    include: ['src/**/__tests__/**/*.test.ts', 'tests/**/*.test.ts'],
   },
 });

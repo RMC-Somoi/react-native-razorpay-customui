@@ -416,6 +416,138 @@ class UpiTurboOperationsTest {
   }
 
   @Test
+  fun `UPI Turbo ignores duplicate resumes for the same Activity`() {
+    val activity = mock(Activity::class.java)
+    val adapter = FakeUpiTurboAdapter()
+    val operations = UpiTurboOperations(
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+
+    operations.onHostResumed(activity)
+    operations.onHostResumed(activity)
+    operations.onActivityResult(activity, 51, 52, null)
+
+    assertEquals(listOf(activity), adapter.attachedActivities)
+    assertEquals(0, adapter.detachCount)
+    assertEquals(1, adapter.activityResultCount)
+  }
+
+  @Test
+  fun `UPI Turbo detaches the old Activity before attaching its replacement`() {
+    val firstActivity = mock(Activity::class.java)
+    val secondActivity = mock(Activity::class.java)
+    val adapter = FakeUpiTurboAdapter()
+    val operations = UpiTurboOperations(
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+
+    operations.onHostResumed(firstActivity)
+    operations.onHostResumed(secondActivity)
+    operations.onActivityResult(firstActivity, 51, 52, null)
+    operations.onActivityResult(secondActivity, 51, 52, null)
+
+    assertEquals(listOf(firstActivity, DETACH, secondActivity), adapter.lifecycleEvents)
+    assertEquals(1, adapter.detachCount)
+    assertEquals(1, adapter.activityResultCount)
+    assertSame(secondActivity, adapter.resultActivity)
+  }
+
+  @Test
+  fun `UPI Turbo failed replacement stays unavailable and can retry`() {
+    val firstActivity = mock(Activity::class.java)
+    val secondActivity = mock(Activity::class.java)
+    val adapter = FakeUpiTurboAdapter()
+    val operations = UpiTurboOperations(
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+    val dispatcher = OperationDispatcher(operations.handlers())
+    operations.onHostResumed(firstActivity)
+    adapter.failAttachFor = secondActivity
+
+    operations.onHostResumed(secondActivity)
+    val unavailable = RecordingTarget()
+    dispatcher.dispatchWithKey(
+      UpiTurboOperations.OPERATION_INITIALIZE,
+      """{"sessionToken":"session_token"}""",
+      unavailable,
+    )
+    adapter.failAttachFor = null
+    operations.onHostResumed(secondActivity)
+    val retry = RecordingTarget()
+    dispatcher.dispatchWithKey(
+      UpiTurboOperations.OPERATION_INITIALIZE,
+      """{"sessionToken":"session_token"}""",
+      retry,
+    )
+
+    assertEquals("E_UNAVAILABLE", unavailable.error?.code)
+    assertEquals(true, JSONObject(retry.value!!).getBoolean("success"))
+    assertEquals(
+      listOf(firstActivity, DETACH, secondActivity, DETACH, secondActivity),
+      adapter.lifecycleEvents,
+    )
+  }
+
+  @Test
+  fun `UPI Turbo invalidation during replacement detach prevents stale attach`() {
+    val firstActivity = mock(Activity::class.java)
+    val secondActivity = mock(Activity::class.java)
+    val adapter = FakeUpiTurboAdapter()
+    val operations = UpiTurboOperations(
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+    operations.onHostResumed(firstActivity)
+    adapter.onDetach = {
+      adapter.onDetach = null
+      operations.invalidate()
+    }
+
+    operations.onHostResumed(secondActivity)
+    val unavailable = RecordingTarget()
+    OperationDispatcher(operations.handlers()).dispatchWithKey(
+      UpiTurboOperations.OPERATION_INITIALIZE,
+      """{"sessionToken":"session_token"}""",
+      unavailable,
+    )
+
+    assertEquals("E_UNAVAILABLE", unavailable.error?.code)
+    assertEquals(listOf(firstActivity, DETACH, DESTROY), adapter.lifecycleEvents)
+    assertEquals(1, adapter.destroyCount)
+  }
+
+  @Test
+  fun `UPI Turbo keeps the newest replacement when attach is superseded`() {
+    val firstActivity = mock(Activity::class.java)
+    val secondActivity = mock(Activity::class.java)
+    val adapter = FakeUpiTurboAdapter()
+    lateinit var operations: UpiTurboOperations
+    adapter.onAttach = {
+      adapter.onAttach = null
+      operations.onHostResumed(secondActivity)
+    }
+    operations = UpiTurboOperations(
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+
+    operations.onHostResumed(firstActivity)
+    operations.onActivityResult(secondActivity, 51, 52, null)
+
+    assertEquals(listOf(firstActivity, DETACH, secondActivity), adapter.lifecycleEvents)
+    assertEquals(1, adapter.activityResultCount)
+    assertSame(secondActivity, adapter.resultActivity)
+  }
+
+  @Test
   fun `bridge invalidation rejects pending and destroys the adapter once`() {
     val activity = mock(Activity::class.java)
     val adapter = FakeUpiTurboAdapter().apply { holdNextJson = true }
@@ -919,14 +1051,21 @@ private class FakeUpiTurboAdapter : UpiTurboHostAdapter {
   var resultActivity: Activity? = null
   var resultData: Intent? = null
   var onAttach: (() -> Unit)? = null
+  var onDetach: (() -> Unit)? = null
+  var failAttachFor: Activity? = null
+  val lifecycleEvents = mutableListOf<Any>()
 
   override fun attachActivity(activity: Activity) {
     attachedActivities += activity
+    lifecycleEvents += activity
     onAttach?.invoke()
+    if (failAttachFor === activity) error("attach failed")
   }
 
   override fun detachActivity() {
     detachCount += 1
+    lifecycleEvents += DETACH
+    onDetach?.invoke()
   }
 
   override fun onActivityResult(
@@ -990,6 +1129,7 @@ private class FakeUpiTurboAdapter : UpiTurboHostAdapter {
   override fun destroy() {
     callCount += 1
     destroyCount += 1
+    lifecycleEvents += DESTROY
   }
 
   private fun respondJson(
@@ -1016,6 +1156,9 @@ private class FakeUpiTurboAdapter : UpiTurboHostAdapter {
     }
   }
 }
+
+private const val DETACH = "detach"
+private const val DESTROY = "destroy"
 
 private class FakeTimeoutScheduler : NativeOperationTimeoutScheduler {
   private var action: (() -> Unit)? = null

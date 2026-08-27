@@ -9,10 +9,11 @@ import com.sadbytes.razorpaycustomui.dispatch.OperationPayload
 import com.sadbytes.razorpaycustomui.host.AmazonPayHostAdapter
 import com.sadbytes.razorpaycustomui.host.NativeAdapterError
 import com.sadbytes.razorpaycustomui.host.NativePaymentResultCallback
+import com.sadbytes.razorpaycustomui.lifecycle.ActivityAwareAdapterLifecycle
+import com.sadbytes.razorpaycustomui.lifecycle.InteractiveOperationCoordinator
+import com.sadbytes.razorpaycustomui.lifecycle.NativeError
 import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationException
 import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationTimeoutScheduler
-import com.sadbytes.razorpaycustomui.lifecycle.NativeError
-import com.sadbytes.razorpaycustomui.lifecycle.InteractiveOperationCoordinator
 import com.sadbytes.razorpaycustomui.lifecycle.Settlement
 import com.sadbytes.razorpaycustomui.lifecycle.TimedOperation
 import com.sadbytes.razorpaycustomui.payments.adapterPaymentFailure
@@ -38,13 +39,12 @@ class WalletOperations(
   private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) {
   private val lock = Any()
-  private val adapterLifecycleLock = Any()
+  private val adapterLifecycle = ActivityAwareAdapterLifecycle(
+    amazonPayAdapter,
+    amazonPayAdapter?.let { adapter -> { adapter.destroy() } },
+  )
   private var pendingAmazonPay: TimedOperation? = null
-  private var hostAvailable = false
-  private var activityAttached = false
-  private var hostGeneration = 0L
   private var invalidated = false
-  private var adapterDestroyed = false
 
   fun handlers(): Map<String, OperationHandler> = mapOf(
     OPERATION_IS_CRED_INSTALLED to OperationHandler(::isCredInstalled),
@@ -52,60 +52,20 @@ class WalletOperations(
   )
 
   fun onHostResumed(activity: Activity) {
-    val generation = synchronized(lock) {
-      if (invalidated) return
-      hostGeneration += 1
-      hostGeneration
-    }
-
-    synchronized(adapterLifecycleLock) {
-      val shouldAttach = synchronized(lock) {
-        !invalidated && hostGeneration == generation
-      }
-      if (!shouldAttach) return
-
-      val attached = try {
-        amazonPayAdapter?.attachActivity(activity)
-        true
-      } catch (_: Exception) {
-        false
-      }
-      val kept = synchronized(lock) {
-        if (invalidated || hostGeneration != generation) {
-          false
-        } else {
-          hostAvailable = attached
-          activityAttached = attached && amazonPayAdapter != null
-          true
-        }
-      }
-      if (amazonPayAdapter != null && (!attached || !kept)) {
-        amazonPayAdapter.detachActivitySafely()
-      }
-    }
+    adapterLifecycle.onHostResumed(activity)
   }
 
   fun onHostDestroyed() {
-    var shouldDetach = false
-    val active = synchronized(lock) {
-      if (!invalidated) {
-        hostGeneration += 1
-        hostAvailable = false
-        shouldDetach = activityAttached
-        activityAttached = false
+    adapterLifecycle.onHostDestroyed {
+      val active = synchronized(lock) {
+        pendingAmazonPay.also { pendingAmazonPay = null }
       }
-      pendingAmazonPay.also { pendingAmazonPay = null }
-    }
-    active?.reject(
-      NativeError(
-        code = "E_UNAVAILABLE",
-        message = "Amazon Pay is unavailable because the Android host was destroyed.",
-      ),
-    )
-    if (shouldDetach) {
-      synchronized(adapterLifecycleLock) {
-        amazonPayAdapter?.detachActivitySafely()
-      }
+      active?.reject(
+        NativeError(
+          code = "E_UNAVAILABLE",
+          message = "Amazon Pay is unavailable because the Android host was destroyed.",
+        ),
+      )
     }
   }
 
@@ -115,47 +75,21 @@ class WalletOperations(
     resultCode: Int,
     data: Intent?,
   ) {
-    val generation = synchronized(lock) {
-      if (!hostAvailable || invalidated) return
-      hostGeneration
-    }
-    synchronized(adapterLifecycleLock) {
-      val shouldForward = synchronized(lock) {
-        hostAvailable && !invalidated && hostGeneration == generation
-      }
-      if (shouldForward) {
-        try {
-          amazonPayAdapter?.onActivityResult(activity, requestCode, resultCode, data)
-        } catch (_: Exception) {
-          // Result forwarding cannot fail another native Activity listener.
-        }
-      }
-    }
+    adapterLifecycle.onActivityResult(activity, requestCode, resultCode, data)
   }
 
   fun invalidate() {
-    var shouldDetach = false
-    var shouldDestroy = false
-    val active = synchronized(lock) {
-      if (!invalidated) {
+    adapterLifecycle.invalidate {
+      val active = synchronized(lock) {
         invalidated = true
-        hostGeneration += 1
-        hostAvailable = false
-        shouldDetach = activityAttached
-        activityAttached = false
-        shouldDestroy = true
+        pendingAmazonPay.also { pendingAmazonPay = null }
       }
-      pendingAmazonPay.also { pendingAmazonPay = null }
-    }
-    active?.reject(
-      NativeError(
-        code = "E_UNAVAILABLE",
-        message = "Amazon Pay is unavailable because the React Native bridge was invalidated.",
-      ),
-    )
-    synchronized(adapterLifecycleLock) {
-      if (shouldDetach) amazonPayAdapter?.detachActivitySafely()
-      if (shouldDestroy) destroyAdapterOnce()
+      active?.reject(
+        NativeError(
+          code = "E_UNAVAILABLE",
+          message = "Amazon Pay is unavailable because the React Native bridge was invalidated.",
+        ),
+      )
     }
   }
 
@@ -188,7 +122,7 @@ class WalletOperations(
     val options = OperationPayload.requireObject(payload, "options")
     if (!interactiveOperations.claim(settlement)) return
     val operation = synchronized(lock) {
-      if (invalidated || !hostAvailable) throw unavailable("Amazon Pay")
+      if (invalidated || !adapterLifecycle.isAvailable()) throw unavailable("Amazon Pay")
       if (pendingAmazonPay != null) {
         throw NativeOperationException(
           NativeError(
@@ -248,31 +182,5 @@ class WalletOperations(
     const val OPERATION_IS_CRED_INSTALLED = "wallets.isCredInstalled.v1"
     const val OPERATION_PAY_WITH_AMAZON_PAY = "wallets.payWithAmazonPay.v1"
     const val DEFAULT_TIMEOUT_MILLIS = 10_000L
-  }
-
-  private fun destroyAdapterOnce() {
-    val shouldDestroy = synchronized(lock) {
-      if (amazonPayAdapter == null || adapterDestroyed) {
-        false
-      } else {
-        adapterDestroyed = true
-        true
-      }
-    }
-    if (shouldDestroy) {
-      try {
-        amazonPayAdapter?.destroy()
-      } catch (_: Exception) {
-        // Host adapter teardown is best-effort; bridge state is already terminal.
-      }
-    }
-  }
-}
-
-private fun AmazonPayHostAdapter.detachActivitySafely() {
-  try {
-    detachActivity()
-  } catch (_: Exception) {
-    // The bridge still releases its Activity reference if adapter cleanup fails.
   }
 }

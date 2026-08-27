@@ -240,6 +240,130 @@ class WalletOperationsTest {
   }
 
   @Test
+  fun `Amazon Pay ignores duplicate resumes for the same Activity`() {
+    val activity = mock(Activity::class.java)
+    val adapter = FakeAmazonPayAdapter()
+    val operations = WalletOperations(
+      { true },
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+
+    operations.onHostResumed(activity)
+    operations.onHostResumed(activity)
+    operations.onActivityResult(activity, 41, 42, null)
+
+    assertEquals(listOf(activity), adapter.attachedActivities)
+    assertEquals(0, adapter.detachCount)
+    assertEquals(1, adapter.activityResultCount)
+  }
+
+  @Test
+  fun `Amazon Pay detaches the old Activity before attaching its replacement`() {
+    val firstActivity = mock(Activity::class.java)
+    val secondActivity = mock(Activity::class.java)
+    val adapter = FakeAmazonPayAdapter()
+    val operations = WalletOperations(
+      { true },
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+
+    operations.onHostResumed(firstActivity)
+    operations.onHostResumed(secondActivity)
+    operations.onActivityResult(firstActivity, 41, 42, null)
+    operations.onActivityResult(secondActivity, 41, 42, null)
+
+    assertEquals(listOf(firstActivity, DETACH, secondActivity), adapter.lifecycleEvents)
+    assertEquals(1, adapter.detachCount)
+    assertEquals(1, adapter.activityResultCount)
+    assertSame(secondActivity, adapter.resultActivity)
+  }
+
+  @Test
+  fun `Amazon Pay failed replacement stays unavailable and can retry`() {
+    val firstActivity = mock(Activity::class.java)
+    val secondActivity = mock(Activity::class.java)
+    val adapter = FakeAmazonPayAdapter()
+    val operations = WalletOperations(
+      { true },
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+    val dispatcher = OperationDispatcher(operations.handlers())
+    operations.onHostResumed(firstActivity)
+    adapter.failAttachFor = secondActivity
+
+    operations.onHostResumed(secondActivity)
+    val unavailable = RecordingTarget()
+    dispatcher.dispatchAmazonPay("""{"options":{}}""", unavailable)
+    adapter.failAttachFor = null
+    operations.onHostResumed(secondActivity)
+    val retry = RecordingTarget()
+    dispatcher.dispatchAmazonPay("""{"options":{}}""", retry)
+
+    assertEquals("E_UNAVAILABLE", unavailable.error?.code)
+    assertEquals("pay_amazon", JSONObject(retry.value!!).getString("paymentId"))
+    assertEquals(
+      listOf(firstActivity, DETACH, secondActivity, DETACH, secondActivity),
+      adapter.lifecycleEvents,
+    )
+  }
+
+  @Test
+  fun `Amazon Pay host loss during replacement detach prevents stale attach`() {
+    val firstActivity = mock(Activity::class.java)
+    val secondActivity = mock(Activity::class.java)
+    val adapter = FakeAmazonPayAdapter()
+    val operations = WalletOperations(
+      { true },
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+    operations.onHostResumed(firstActivity)
+    adapter.onDetach = {
+      adapter.onDetach = null
+      operations.onHostDestroyed()
+    }
+
+    operations.onHostResumed(secondActivity)
+    val unavailable = RecordingTarget()
+    OperationDispatcher(operations.handlers()).dispatchAmazonPay("""{"options":{}}""", unavailable)
+
+    assertEquals("E_UNAVAILABLE", unavailable.error?.code)
+    assertEquals(listOf(firstActivity, DETACH), adapter.lifecycleEvents)
+  }
+
+  @Test
+  fun `Amazon Pay keeps the newest replacement when attach is superseded`() {
+    val firstActivity = mock(Activity::class.java)
+    val secondActivity = mock(Activity::class.java)
+    val adapter = FakeAmazonPayAdapter()
+    lateinit var operations: WalletOperations
+    adapter.onAttach = {
+      adapter.onAttach = null
+      operations.onHostResumed(secondActivity)
+    }
+    operations = WalletOperations(
+      { true },
+      adapter,
+      FakeTimeoutScheduler(),
+      InteractiveOperationCoordinator(),
+    )
+
+    operations.onHostResumed(firstActivity)
+    operations.onActivityResult(secondActivity, 41, 42, null)
+
+    assertEquals(listOf(firstActivity, DETACH, secondActivity), adapter.lifecycleEvents)
+    assertEquals(1, adapter.activityResultCount)
+    assertSame(secondActivity, adapter.resultActivity)
+  }
+
+  @Test
   fun `Amazon Pay bridge invalidation destroys once and cannot reattach`() {
     val activity = mock(Activity::class.java)
     val adapter = FakeAmazonPayAdapter()
@@ -286,6 +410,7 @@ class WalletOperationsTest {
     assertEquals("E_UNAVAILABLE", unavailable.error?.code)
     assertEquals(1, adapter.detachCount)
     assertEquals(1, adapter.destroyCount)
+    assertEquals(listOf(activity, DETACH, DESTROY), adapter.lifecycleEvents)
   }
 
   @Test
@@ -407,14 +532,21 @@ private class FakeAmazonPayAdapter : AmazonPayHostAdapter {
   var resultActivity: Activity? = null
   var resultData: Intent? = null
   var onAttach: (() -> Unit)? = null
+  var onDetach: (() -> Unit)? = null
+  var failAttachFor: Activity? = null
+  val lifecycleEvents = mutableListOf<Any>()
 
   override fun attachActivity(activity: Activity) {
     attachedActivities += activity
+    lifecycleEvents += activity
     onAttach?.invoke()
+    if (failAttachFor === activity) error("attach failed")
   }
 
   override fun detachActivity() {
     detachCount += 1
+    lifecycleEvents += DETACH
+    onDetach?.invoke()
   }
 
   override fun onActivityResult(
@@ -447,8 +579,12 @@ private class FakeAmazonPayAdapter : AmazonPayHostAdapter {
 
   override fun destroy() {
     destroyCount += 1
+    lifecycleEvents += DESTROY
   }
 }
+
+private const val DETACH = "detach"
+private const val DESTROY = "destroy"
 
 private fun OperationDispatcher.dispatchAmazonPay(payload: String, target: RecordingTarget) {
   dispatch(

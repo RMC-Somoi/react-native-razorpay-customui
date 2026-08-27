@@ -29,7 +29,7 @@ class UpiOperations(
       settlement,
       timeoutScheduler,
       timeoutMillis,
-      onFinished = SDK::releaseSafely,
+      onFinished = { SDKOwner.releaseNonInteractiveSdk(SDK) },
     )
 
     try {
@@ -66,7 +66,7 @@ class UpiOperations(
       settlement,
       timeoutScheduler,
       timeoutMillis,
-      onFinished = SDK::releaseSafely,
+      onFinished = { SDKOwner.releaseNonInteractiveSdk(SDK) },
     )
 
     try {
@@ -93,13 +93,5 @@ class UpiOperations(
     const val OPERATION_VALIDATE_VPA = "upi.validateVpa.v1"
     const val OPERATION_IS_USER_REGISTERED_ON_GPAY = "upi.isUserRegisteredOnGPay.v1"
     const val DEFAULT_TIMEOUT_MILLIS = 10_000L
-  }
-}
-
-private fun com.sadbytes.razorpaycustomui.sdk.RazorpaySdk.releaseSafely() {
-  try {
-    release()
-  } catch (_: Exception) {
-    // Drop the operation's reference even when best-effort SDK reset fails.
   }
 }

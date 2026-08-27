@@ -1,18 +1,17 @@
 package com.sadbytes.razorpaycustomui.discovery
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import com.razorpay.BaseRazorpay
 import com.sadbytes.razorpaycustomui.dispatch.OperationHandler
 import com.sadbytes.razorpaycustomui.dispatch.OperationPayload
 import com.sadbytes.razorpaycustomui.dispatch.StrictJsonObjectParser
 import com.sadbytes.razorpaycustomui.lifecycle.NativeError
 import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationException
+import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationTimeoutScheduler
 import com.sadbytes.razorpaycustomui.lifecycle.RazorpaySdkOwner
 import com.sadbytes.razorpaycustomui.lifecycle.Settlement
+import com.sadbytes.razorpaycustomui.lifecycle.TimedOperation
 import com.sadbytes.razorpaycustomui.sdk.PaymentMethodsResult
-import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -51,28 +50,10 @@ class AndroidUpiAppDiscovery(
   }
 }
 
-fun interface TimeoutCancellation {
-  fun cancel()
-}
-
-fun interface OperationTimeoutScheduler {
-  fun schedule(delayMillis: Long, action: () -> Unit): TimeoutCancellation
-}
-
-class MainThreadOperationTimeoutScheduler : OperationTimeoutScheduler {
-  private val handler = Handler(Looper.getMainLooper())
-
-  override fun schedule(delayMillis: Long, action: () -> Unit): TimeoutCancellation {
-    val runnable = Runnable(action)
-    handler.postDelayed(runnable, delayMillis)
-    return TimeoutCancellation { handler.removeCallbacks(runnable) }
-  }
-}
-
 class DiscoveryOperations(
   private val SDKOwner: RazorpaySdkOwner,
   private val upiAppDiscovery: UpiAppDiscovery,
-  private val timeoutScheduler: OperationTimeoutScheduler,
+  private val timeoutScheduler: NativeOperationTimeoutScheduler,
   private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) {
   fun handlers(): Map<String, OperationHandler> = mapOf(
@@ -90,7 +71,7 @@ class DiscoveryOperations(
       settlement,
       timeoutScheduler,
       timeoutMillis,
-      onFinished = SDK::releaseSafely,
+      onFinished = { SDKOwner.releaseNonInteractiveSdk(SDK) },
     )
 
     try {
@@ -154,7 +135,7 @@ class DiscoveryOperations(
       validation.expectedLength?.let { result.put("expectedLength", it) }
       settlement.resolve(result.toString())
     } finally {
-      SDK.releaseSafely()
+      SDKOwner.releaseNonInteractiveSdk(SDK)
     }
   }
 
@@ -182,56 +163,5 @@ class DiscoveryOperations(
     const val OPERATION_UPI_APPS = "upi.getApps.v1"
     const val OPERATION_CARD_VALIDATION = "cards.validate.v1"
     const val DEFAULT_TIMEOUT_MILLIS = 10_000L
-  }
-}
-
-private class TimedOperation(
-  private val settlement: Settlement,
-  scheduler: OperationTimeoutScheduler,
-  timeoutMillis: Long,
-  private val onFinished: () -> Unit = {},
-) {
-  private val finished = AtomicBoolean(false)
-  private var timeoutCancellation: TimeoutCancellation? = null
-
-  init {
-    val cancellation = scheduler.schedule(timeoutMillis) {
-      finish {
-        settlement.reject(
-          NativeError(
-            code = "E_SDK",
-            message = "The Razorpay SDK operation timed out.",
-          ),
-        )
-      }
-    }
-    timeoutCancellation = cancellation
-    if (finished.get()) cancellation.cancel()
-  }
-
-  fun resolve(json: String) {
-    finish { settlement.resolve(json) }
-  }
-
-  fun reject(error: NativeError) {
-    finish { settlement.reject(error) }
-  }
-
-  private inline fun finish(settle: () -> Unit) {
-    if (!finished.compareAndSet(false, true)) return
-    timeoutCancellation?.cancel()
-    try {
-      settle()
-    } finally {
-      onFinished()
-    }
-  }
-}
-
-private fun com.sadbytes.razorpaycustomui.sdk.RazorpaySdk.releaseSafely() {
-  try {
-    release()
-  } catch (_: Exception) {
-    // Drop the operation's reference even when best-effort SDK reset fails.
   }
 }

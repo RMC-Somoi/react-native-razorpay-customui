@@ -15,7 +15,6 @@ import com.sadbytes.razorpaycustomui.dispatch.OperationHandler
 import com.sadbytes.razorpaycustomui.dispatch.mergeUniqueOperationHandlers
 import com.sadbytes.razorpaycustomui.discovery.AndroidUpiAppDiscovery
 import com.sadbytes.razorpaycustomui.discovery.DiscoveryOperations
-import com.sadbytes.razorpaycustomui.discovery.MainThreadOperationTimeoutScheduler
 import com.sadbytes.razorpaycustomui.host.RazorpayCustomUIHostRegistry
 import com.sadbytes.razorpaycustomui.lifecycle.InteractiveOperationCoordinator
 import com.sadbytes.razorpaycustomui.lifecycle.MainThreadNativeOperationTimeoutScheduler
@@ -70,7 +69,7 @@ class RazorpayCustomUIModule(reactContext: ReactApplicationContext) :
       DiscoveryOperations(
         sdkOwner,
         AndroidUpiAppDiscovery(reactApplicationContext.applicationContext),
-        MainThreadOperationTimeoutScheduler(),
+        timeoutScheduler,
       ).handlers(),
       PaymentOperations(
         sdkOwner,

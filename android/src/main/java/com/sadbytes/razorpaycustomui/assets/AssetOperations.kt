@@ -51,7 +51,7 @@ class AssetOperations(
         ),
       )
     } finally {
-      SDK.releaseSafely()
+      SDKOwner.releaseNonInteractiveSdk(SDK)
     }
   }
 
@@ -59,13 +59,5 @@ class AssetOperations(
     const val OPERATION_GET_BANK_LOGO = "assets.getBankLogo.v1"
     const val OPERATION_GET_WALLET_LOGO = "assets.getWalletLogo.v1"
     const val OPERATION_GET_WALLET_SQUARE_LOGO = "assets.getWalletSquareLogo.v1"
-  }
-}
-
-private fun com.sadbytes.razorpaycustomui.sdk.RazorpaySdk.releaseSafely() {
-  try {
-    release()
-  } catch (_: Exception) {
-    // Drop the operation's reference even when best-effort SDK reset fails.
   }
 }

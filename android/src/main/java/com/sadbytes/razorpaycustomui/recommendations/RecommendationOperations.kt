@@ -27,7 +27,7 @@ class RecommendationOperations(
       settlement,
       timeoutScheduler,
       timeoutMillis,
-      onFinished = SDK::releaseSafely,
+      onFinished = { SDKOwner.releaseNonInteractiveSdk(SDK) },
     )
 
     try {
@@ -53,13 +53,5 @@ class RecommendationOperations(
   companion object {
     const val OPERATION_GET_RECOMMENDATIONS = "recommendations.get.v1"
     const val DEFAULT_TIMEOUT_MILLIS = 10_000L
-  }
-}
-
-private fun com.sadbytes.razorpaycustomui.sdk.RazorpaySdk.releaseSafely() {
-  try {
-    release()
-  } catch (_: Exception) {
-    // Drop the operation's reference even when best-effort SDK reset fails.
   }
 }

@@ -74,6 +74,75 @@ class RazorpaySdkOwnerTest {
   }
 
   @Test
+  fun `host destruction releases every pending non-interactive SDK exactly once`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val first = owner.acquireNonInteractive("rzp_test_first") as FakeSdk
+    val second = owner.acquireNonInteractive("rzp_test_second") as FakeSdk
+
+    owner.onHostDestroyed()
+    owner.onHostDestroyed()
+    owner.releaseNonInteractiveSdk(first)
+    owner.releaseNonInteractiveSdk(second)
+
+    assertEquals(1, first.releaseCount)
+    assertEquals(1, second.releaseCount)
+  }
+
+  @Test
+  fun `host destruction permits non-interactive acquisition from a later Activity`() {
+    var activity = activeActivity()
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activity }, factory)
+    val first = owner.acquireNonInteractive("rzp_test_key") as FakeSdk
+
+    owner.onHostDestroyed()
+    activity = activeActivity()
+    val second = owner.acquireNonInteractive("rzp_test_key") as FakeSdk
+    owner.releaseNonInteractiveSdk(second)
+
+    assertEquals(1, first.releaseCount)
+    assertEquals(1, second.releaseCount)
+    assertEquals(2, factory.created.size)
+  }
+
+  @Test
+  fun `invalidation drains non-interactive SDKs and blocks later acquisition`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val first = owner.acquireNonInteractive("rzp_test_first") as FakeSdk
+    val second = owner.acquireNonInteractive("rzp_test_second") as FakeSdk
+
+    owner.invalidate()
+    owner.invalidate()
+
+    val error = assertThrows(NativeOperationException::class.java) {
+      owner.acquireNonInteractive("rzp_test_third")
+    }
+    owner.releaseNonInteractiveSdk(first)
+    owner.releaseNonInteractiveSdk(second)
+
+    assertEquals("E_UNAVAILABLE", error.nativeError.code)
+    assertEquals(1, first.releaseCount)
+    assertEquals(1, second.releaseCount)
+    assertEquals(2, factory.created.size)
+  }
+
+  @Test
+  fun `one failed non-interactive release does not prevent draining the rest`() {
+    val factory = FakeSdkFactory()
+    val owner = RazorpaySdkOwner({ activeActivity() }, factory)
+    val first = owner.acquireNonInteractive("rzp_test_first") as FakeSdk
+    val second = owner.acquireNonInteractive("rzp_test_second") as FakeSdk
+    first.throwOnRelease = true
+
+    owner.invalidate()
+
+    assertEquals(1, first.releaseCount)
+    assertEquals(1, second.releaseCount)
+  }
+
+  @Test
   fun `releases references when the Activity changes and on invalidation`() {
     var activity = activeActivity()
     val factory = FakeSdkFactory()
@@ -136,6 +205,7 @@ private class FakeSdkFactory : RazorpaySdkFactory {
 private class FakeSdk : RazorpaySdk {
   val changedKeys = mutableListOf<String>()
   var releaseCount = 0
+  var throwOnRelease = false
   val activityResults = mutableListOf<Pair<Int, Int>>()
 
   override fun changeKeyId(keyId: String) {
@@ -152,5 +222,6 @@ private class FakeSdk : RazorpaySdk {
 
   override fun release() {
     releaseCount += 1
+    if (throwOnRelease) throw IllegalStateException("release failed")
   }
 }

@@ -29,6 +29,8 @@
   results and Amazon Pay key IDs, and keep adapters reusable after operation
   timeouts. Only explicit UPI Turbo destruction or bridge invalidation now
   destroys bridge-owned adapters.
+- Centralize Android non-interactive SDK ownership so host teardown and bridge
+  invalidation release pending SDK instances exactly once.
 - Implement the complete native card OTP lifecycle on both platforms, including
   explicit flow state, per-invocation callback identity, cancellation, resend,
   redirect, terminal settlement, and stale-callback rejection.

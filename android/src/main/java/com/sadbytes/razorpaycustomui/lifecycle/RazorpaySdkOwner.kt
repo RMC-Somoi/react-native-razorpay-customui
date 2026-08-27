@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import com.sadbytes.razorpaycustomui.sdk.RazorpaySdk
 import com.sadbytes.razorpaycustomui.sdk.RazorpaySdkFactory
+import java.util.IdentityHashMap
 
 class RazorpaySdkOwner(
   private val currentActivity: () -> Activity?,
@@ -11,12 +12,15 @@ class RazorpaySdkOwner(
 ) {
   private var activity: Activity? = null
   private var sdk: RazorpaySdk? = null
+  private val nonInteractiveSdks = IdentityHashMap<RazorpaySdk, Unit>()
   private var invalidated = false
 
   @Synchronized
   fun acquireNonInteractive(keyId: String): RazorpaySdk {
     val host = requireActiveActivity()
-    return sdkFactory.createNonInteractive(host, keyId)
+    return sdkFactory.createNonInteractive(host, keyId).also {
+      nonInteractiveSdks[it] = Unit
+    }
   }
 
   @Synchronized
@@ -40,16 +44,24 @@ class RazorpaySdkOwner(
   fun invalidate() {
     invalidated = true
     releaseOwnedSdk()
+    releaseAllNonInteractiveSdks()
   }
 
   @Synchronized
   fun onHostDestroyed() {
     releaseOwnedSdk()
+    releaseAllNonInteractiveSdks()
   }
 
   @Synchronized
   fun releaseInteractiveSdk() {
     releaseOwnedSdk()
+  }
+
+  @Synchronized
+  fun releaseNonInteractiveSdk(sdk: RazorpaySdk) {
+    if (nonInteractiveSdks.remove(sdk) == null) return
+    releaseSdkSafely(sdk)
   }
 
   @Synchronized
@@ -61,10 +73,20 @@ class RazorpaySdkOwner(
     val owned = sdk
     sdk = null
     activity = null
+    owned?.let(::releaseSdkSafely)
+  }
+
+  private fun releaseAllNonInteractiveSdks() {
+    val owned = nonInteractiveSdks.keys.toList()
+    nonInteractiveSdks.clear()
+    owned.forEach(::releaseSdkSafely)
+  }
+
+  private fun releaseSdkSafely(sdk: RazorpaySdk) {
     try {
-      owned?.release()
+      sdk.release()
     } catch (_: Exception) {
-      // References must still be dropped if the SDK's best-effort reset fails.
+      // Ownership is still dropped if the SDK's best-effort reset fails.
     }
   }
 
@@ -72,6 +94,7 @@ class RazorpaySdkOwner(
     val host = currentActivity()
     if (invalidated || host == null || host.isFinishing || host.isDestroyed) {
       releaseOwnedSdk()
+      releaseAllNonInteractiveSdks()
       throw NativeOperationException(
         NativeError(
           code = "E_UNAVAILABLE",

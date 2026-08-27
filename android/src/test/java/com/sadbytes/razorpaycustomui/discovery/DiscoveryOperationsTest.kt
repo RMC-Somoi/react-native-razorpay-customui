@@ -4,7 +4,9 @@ import android.app.Activity
 import com.sadbytes.razorpaycustomui.dispatch.OperationDispatcher
 import com.sadbytes.razorpaycustomui.dispatch.RecordingTarget
 import com.sadbytes.razorpaycustomui.dispatch.StrictJsonObjectParser
+import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationTimeoutScheduler
 import com.sadbytes.razorpaycustomui.lifecycle.RazorpaySdkOwner
+import com.sadbytes.razorpaycustomui.lifecycle.TimeoutCancellation
 import com.sadbytes.razorpaycustomui.sdk.CardValidationResult
 import com.sadbytes.razorpaycustomui.sdk.PaymentMethodsResult
 import com.sadbytes.razorpaycustomui.sdk.RazorpaySdk
@@ -159,6 +161,32 @@ class DiscoveryOperationsTest {
   }
 
   @Test
+  fun `late payment callback after host destruction cannot release SDK twice`() {
+    val (owner, SDK, target) = pendingPaymentMethods()
+
+    owner.onHostDestroyed()
+    assertEquals(1, SDK.releaseCount)
+
+    SDK.paymentResult?.onSuccess("{}")
+
+    assertEquals(1, SDK.releaseCount)
+    assertEquals(1, target.settlementCount)
+  }
+
+  @Test
+  fun `normal payment callback unregisters SDK before host destruction`() {
+    val (owner, SDK, target) = pendingPaymentMethods()
+
+    SDK.paymentResult?.onSuccess("{}")
+    assertEquals(1, SDK.releaseCount)
+    assertEquals(1, target.settlementCount)
+
+    owner.onHostDestroyed()
+
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
   fun `invalid operation fields reject without touching SDK`() {
     val SDK = FakeDiscoverySdk()
     val target = dispatch(
@@ -192,6 +220,27 @@ class DiscoveryOperationsTest {
       DiscoveryOperations(owner, upi, scheduler).handlers(),
     ).dispatch(operation, payload, target)
     return target
+  }
+
+  private fun pendingPaymentMethods(): Triple<RazorpaySdkOwner, FakeDiscoverySdk, RecordingTarget> {
+    val activity = mock(Activity::class.java).also {
+      `when`(it.isFinishing).thenReturn(false)
+      `when`(it.isDestroyed).thenReturn(false)
+    }
+    val SDK = FakeDiscoverySdk().apply { holdPaymentCallback = true }
+    val owner = RazorpaySdkOwner(
+      currentActivity = { activity },
+      sdkFactory = RazorpaySdkFactory { _, _ -> SDK },
+    )
+    val target = RecordingTarget()
+    OperationDispatcher(
+      DiscoveryOperations(owner, FakeUpiDiscovery(emptyList()), FakeTimeoutScheduler()).handlers(),
+    ).dispatch(
+      DiscoveryOperations.OPERATION_PAYMENT_METHODS,
+      """{"keyId":"rzp_test_key"}""",
+      target,
+    )
+    return Triple(owner, SDK, target)
   }
 
   private fun jsonObjectWithLength(length: Int): String {
@@ -244,7 +293,7 @@ private class FakeUpiDiscovery(
   }
 }
 
-private class FakeTimeoutScheduler : OperationTimeoutScheduler {
+private class FakeTimeoutScheduler : NativeOperationTimeoutScheduler {
   private var action: (() -> Unit)? = null
 
   override fun schedule(delayMillis: Long, action: () -> Unit): TimeoutCancellation {

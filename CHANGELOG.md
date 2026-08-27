@@ -28,6 +28,9 @@
 - Implement the complete native card OTP lifecycle on both platforms, including
   explicit flow state, per-invocation callback identity, cancellation, resend,
   redirect, terminal settlement, and stale-callback rejection.
+- Fix Android card OTP submission to settle from the SDK payment listener, add
+  deadlines to every pending OTP phase, and release native ownership after
+  timeouts or redirect failures.
 - Share one interactive-operation coordinator across standard payment, card
   OTP, Amazon Pay, external payment, and UPI Turbo paths.
 - Reject recursive Key Secret aliases before the native SDK boundary and filter

@@ -72,6 +72,7 @@ class RazorpayCustomUIModule(reactContext: ReactApplicationContext) :
     ).handlers() + CardOtpOperations(
       sdkOwner,
       interactiveOperations,
+      timeoutScheduler,
     ).handlers() + UpiOperations(
       sdkOwner,
       timeoutScheduler,

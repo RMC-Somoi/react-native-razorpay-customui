@@ -4,9 +4,13 @@ import android.app.Activity
 import com.sadbytes.razorpaycustomui.dispatch.OperationDispatcher
 import com.sadbytes.razorpaycustomui.dispatch.RecordingTarget
 import com.sadbytes.razorpaycustomui.lifecycle.InteractiveOperationCoordinator
+import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationTimeoutScheduler
 import com.sadbytes.razorpaycustomui.lifecycle.RazorpaySdkOwner
+import com.sadbytes.razorpaycustomui.lifecycle.TimeoutCancellation
 import com.sadbytes.razorpaycustomui.sdk.CardOtpBooleanResult
+import com.sadbytes.razorpaycustomui.sdk.CardOtpSubmitResult
 import com.sadbytes.razorpaycustomui.sdk.CardValidationResult
+import com.sadbytes.razorpaycustomui.sdk.PaymentCallbackData
 import com.sadbytes.razorpaycustomui.sdk.PaymentMethodsResult
 import com.sadbytes.razorpaycustomui.sdk.RazorpaySdk
 import com.sadbytes.razorpaycustomui.sdk.RazorpaySdkFactory
@@ -82,9 +86,9 @@ class CardOtpOperationsTest {
   }
 
   @Test
-  fun `generates resends and submits OTP without echoing OTP in errors`() {
+  fun `generates resends and settles submit from the terminal payment callback`() {
     val SDK = FakeCardOtpSdk().apply {
-      submitSuccess = false
+      rejectSubmittedOtp = true
     }
     val harness = Harness(SDK)
 
@@ -108,12 +112,166 @@ class CardOtpOperationsTest {
     assertEquals(true, SDK.submittedOtpHadExpectedShape)
     assertEquals(0, SDK.releaseCount)
 
-    SDK.submitSuccess = true
+    SDK.rejectSubmittedOtp = false
     val retry = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, """{"otp":"654321"}""")
 
     assertEquals(false, JSONObject(retry.value!!).getBoolean("onOtpSubmitError"))
     assertEquals(2, SDK.submitOtpCalls)
     assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `submit waits for payment completion and ignores duplicate terminal callbacks`() {
+    val SDK = FakeCardOtpSdk().apply { holdSubmit = true }
+    val harness = Harness(SDK)
+    harness.startGeneratedOtpFlow()
+
+    val submit = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, """{"otp":"123456"}""")
+
+    assertEquals(0, submit.settlementCount)
+    assertEquals(0, SDK.releaseCount)
+
+    SDK.submitCallback!!.onPaymentSuccess(
+      PaymentCallbackData(
+        paymentId = "pay_terminal",
+        orderId = "order_terminal",
+        signature = "signature_terminal",
+        data = JSONObject("""{"status":"authorized"}"""),
+      ),
+    )
+    SDK.submitCallback!!.onPaymentFailure(2, "late failure", JSONObject())
+    SDK.submitCallback!!.onOtpRejected()
+    harness.scheduler.fire()
+
+    assertEquals(false, JSONObject(submit.value!!).getBoolean("onOtpSubmitError"))
+    assertEquals(1, submit.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+    assertFalse(harness.scheduler.hasPending)
+  }
+
+  @Test
+  fun `terminal submit failure redacts sensitive SDK data and releases the session`() {
+    val SDK = FakeCardOtpSdk().apply { holdSubmit = true }
+    val harness = Harness(SDK)
+    harness.startGeneratedOtpFlow()
+    val submit = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, """{"otp":"123456"}""")
+
+    SDK.submitCallback!!.onPaymentFailure(
+      2,
+      "gateway leaked customer@example.com",
+      JSONObject(
+        """{"status":"failed","contact":"9999999999","cvv":"123","metadata":{"token":"secret","reason":"declined"}}""",
+      ),
+    )
+
+    assertEquals("E_PAYMENT_FAILED", submit.error?.code)
+    assertEquals("Razorpay could not complete the payment.", submit.error?.message)
+    assertFalse(submit.error!!.message.contains("customer@example.com"))
+    val details = submit.error!!.details!!
+    assertEquals(2, details.getInt("sdkCode"))
+    assertEquals("failed", details.getJSONObject("data").getString("status"))
+    assertFalse(details.toString().contains("9999999999"))
+    assertFalse(details.toString().contains("123"))
+    assertFalse(details.toString().contains("secret"))
+    assertEquals(1, submit.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+  }
+
+  @Test
+  fun `eligibility timeout releases ownership and ignores its late callback`() {
+    val SDK = FakeCardOtpSdk().apply { holdEligibility = true }
+    val harness = Harness(SDK)
+    val pending = harness.dispatch(
+      CardOtpOperations.OPERATION_CHECK_ELIGIBILITY,
+      payload("""{"method":"card","card[number]":"4111111111111111"}"""),
+    )
+    val lateCallback = SDK.eligibilityCallback!!
+
+    harness.scheduler.fire()
+    lateCallback.onResult(true)
+
+    assertTimedOutOnce(pending, SDK)
+    SDK.holdEligibility = false
+    val replacement = harness.dispatch(
+      CardOtpOperations.OPERATION_CHECK_ELIGIBILITY,
+      payload("""{"method":"card","card[number]":"5555555555554444"}"""),
+    )
+    assertEquals(true, JSONObject(replacement.value!!).getBoolean("isNativeOtpEnabled"))
+  }
+
+  @Test
+  fun `OTP generation timeout releases ownership and ignores its late callback`() {
+    val SDK = FakeCardOtpSdk().apply { holdOtpData = true }
+    val harness = Harness(SDK)
+    harness.startEligibleFlow()
+    val pending = harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}")
+    val lateCallback = SDK.otpDataCallback!!
+
+    harness.scheduler.fire()
+    lateCallback.onResult(true)
+
+    assertTimedOutOnce(pending, SDK)
+  }
+
+  @Test
+  fun `OTP resend timeout releases ownership and ignores its late callback`() {
+    val SDK = FakeCardOtpSdk().apply { holdResend = true }
+    val harness = Harness(SDK)
+    harness.startGeneratedOtpFlow()
+    val pending = harness.dispatch(CardOtpOperations.OPERATION_RESEND, "{}")
+    val lateCallback = SDK.resendCallback!!
+
+    harness.scheduler.fire()
+    lateCallback.onResult(true)
+
+    assertTimedOutOnce(pending, SDK)
+  }
+
+  @Test
+  fun `OTP submit timeout releases ownership and ignores late SDK outcomes`() {
+    val SDK = FakeCardOtpSdk().apply { holdSubmit = true }
+    val harness = Harness(SDK)
+    harness.startGeneratedOtpFlow()
+    val pending = harness.dispatch(CardOtpOperations.OPERATION_SUBMIT, """{"otp":"123456"}""")
+    val lateCallback = SDK.submitCallback!!
+
+    harness.scheduler.fire()
+    lateCallback.onPaymentSuccess(
+      PaymentCallbackData("pay_late", null, null, JSONObject()),
+    )
+    lateCallback.onOtpRejected()
+
+    assertTimedOutOnce(pending, SDK)
+  }
+
+  @Test
+  fun `redirect throw terminates a superseded pending phase instead of restoring orphan state`() {
+    val SDK = FakeCardOtpSdk().apply {
+      holdOtpData = true
+      throwOnRedirect = true
+    }
+    val harness = Harness(SDK)
+    harness.startEligibleFlow()
+    val data = harness.dispatch(CardOtpOperations.OPERATION_DATA, "{}")
+    val lateCallback = SDK.otpDataCallback!!
+
+    val redirect = harness.dispatch(CardOtpOperations.OPERATION_REDIRECT, "{}")
+    lateCallback.onResult(true)
+
+    assertEquals("E_CANCELLED", data.error?.code)
+    assertEquals(1, data.settlementCount)
+    assertEquals("E_SDK", redirect.error?.code)
+    assertEquals(1, redirect.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+    assertFalse(harness.scheduler.hasPending)
+
+    SDK.holdOtpData = false
+    SDK.throwOnRedirect = false
+    val replacement = harness.dispatch(
+      CardOtpOperations.OPERATION_CHECK_ELIGIBILITY,
+      payload("""{"method":"card","card[number]":"5555555555554444"}"""),
+    )
+    assertEquals(true, JSONObject(replacement.value!!).getBoolean("isNativeOtpEnabled"))
   }
 
   @Test
@@ -317,10 +475,18 @@ class CardOtpOperationsTest {
 
   private fun payload(optionsJson: String) =
     """{"keyId":"rzp_test_key","options":$optionsJson}"""
+
+  private fun assertTimedOutOnce(target: RecordingTarget, SDK: FakeCardOtpSdk) {
+    assertEquals("E_SDK", target.error?.code)
+    assertEquals("The Razorpay SDK operation timed out.", target.error?.message)
+    assertEquals(1, target.settlementCount)
+    assertEquals(1, SDK.releaseCount)
+  }
 }
 
 private class Harness(
   SDK: FakeCardOtpSdk,
+  val scheduler: FakeTimeoutScheduler = FakeTimeoutScheduler(),
 ) {
   private val owner = RazorpaySdkOwner(
     currentActivity = { activeActivity() },
@@ -328,24 +494,43 @@ private class Harness(
   )
   val coordinator = InteractiveOperationCoordinator(owner::releaseInteractiveSdk)
   private val dispatcher = OperationDispatcher(
-    CardOtpOperations(owner, coordinator).handlers(),
+    CardOtpOperations(owner, coordinator, scheduler, timeoutMillis = 1).handlers(),
   )
 
   fun dispatch(operation: String, payload: String): RecordingTarget =
     RecordingTarget().also { target ->
       dispatcher.dispatch(operation, payload, target)
     }
+
+  fun startEligibleFlow() {
+    val eligibility = dispatch(
+      CardOtpOperations.OPERATION_CHECK_ELIGIBILITY,
+      """{"keyId":"rzp_test_key","options":{"method":"card"}}""",
+    )
+    assertEquals(true, JSONObject(eligibility.value!!).getBoolean("isNativeOtpEnabled"))
+  }
+
+  fun startGeneratedOtpFlow() {
+    startEligibleFlow()
+    val data = dispatch(CardOtpOperations.OPERATION_DATA, "{}")
+    assertEquals(true, JSONObject(data.value!!).getBoolean("otpGenerateResponse"))
+  }
 }
 
 private class FakeCardOtpSdk : RazorpaySdk {
   var eligible = true
   var otpDataSuccess = true
   var resendSuccess = true
-  var submitSuccess = true
+  var rejectSubmittedOtp = false
   var holdEligibility = false
   var holdOtpData = false
+  var holdResend = false
+  var holdSubmit = false
+  var throwOnRedirect = false
   var eligibilityCallback: CardOtpBooleanResult? = null
   var otpDataCallback: CardOtpBooleanResult? = null
+  var resendCallback: CardOtpBooleanResult? = null
+  var submitCallback: CardOtpSubmitResult? = null
   var cardsFlowOptions: JSONObject? = null
   var cardsFlowCalls = 0
   var getOtpDataCalls = 0
@@ -376,22 +561,59 @@ private class FakeCardOtpSdk : RazorpaySdk {
 
   override fun resendOtp(result: CardOtpBooleanResult) {
     resendCalls += 1
-    result.onResult(resendSuccess)
+    resendCallback = result
+    if (!holdResend) result.onResult(resendSuccess)
   }
 
-  override fun submitOtp(otp: String, result: CardOtpBooleanResult) {
+  override fun submitOtp(otp: String, result: CardOtpSubmitResult) {
     submitOtpCalls += 1
     submittedOtpHadExpectedShape = otp.length == 6
-    result.onResult(submitSuccess)
+    submitCallback = result
+    if (holdSubmit) return
+    if (rejectSubmittedOtp) {
+      result.onOtpRejected()
+    } else {
+      result.onPaymentSuccess(
+        PaymentCallbackData(
+          paymentId = "pay_otp",
+          orderId = "order_otp",
+          signature = "signature_otp",
+          data = JSONObject("""{"status":"authorized"}"""),
+        ),
+      )
+    }
   }
 
   override fun redirectToBankPage() {
     redirectCount += 1
+    if (throwOnRedirect) error("sensitive redirect fixture")
   }
 
   override fun release() {
     releaseCount += 1
   }
+}
+
+private class FakeTimeoutScheduler : NativeOperationTimeoutScheduler {
+  private var scheduled: Scheduled? = null
+  val hasPending: Boolean
+    get() = scheduled != null
+
+  override fun schedule(delayMillis: Long, action: () -> Unit): TimeoutCancellation {
+    val next = Scheduled(action)
+    scheduled = next
+    return TimeoutCancellation {
+      if (scheduled === next) scheduled = null
+    }
+  }
+
+  fun fire() {
+    val current = scheduled ?: return
+    scheduled = null
+    current.action()
+  }
+
+  private class Scheduled(val action: () -> Unit)
 }
 
 private fun activeActivity(): Activity = mock(Activity::class.java).also {

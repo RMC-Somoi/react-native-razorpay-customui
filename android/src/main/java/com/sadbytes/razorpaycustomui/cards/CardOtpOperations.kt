@@ -1,24 +1,34 @@
 package com.sadbytes.razorpaycustomui.cards
 
+import com.razorpay.BaseRazorpay
 import com.sadbytes.razorpaycustomui.dispatch.OperationHandler
 import com.sadbytes.razorpaycustomui.dispatch.OperationPayload
 import com.sadbytes.razorpaycustomui.lifecycle.InteractiveOperationCoordinator
 import com.sadbytes.razorpaycustomui.lifecycle.NativeError
+import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationTimeoutScheduler
 import com.sadbytes.razorpaycustomui.lifecycle.NativeOperationException
 import com.sadbytes.razorpaycustomui.lifecycle.RazorpaySdkOwner
 import com.sadbytes.razorpaycustomui.lifecycle.Settlement
 import com.sadbytes.razorpaycustomui.lifecycle.SettlementTarget
+import com.sadbytes.razorpaycustomui.lifecycle.TimeoutCancellation
+import com.sadbytes.razorpaycustomui.payments.filterPublicPaymentData
 import com.sadbytes.razorpaycustomui.sdk.CardOtpBooleanResult
+import com.sadbytes.razorpaycustomui.sdk.CardOtpSubmitResult
+import com.sadbytes.razorpaycustomui.sdk.PaymentCallbackData
 import com.sadbytes.razorpaycustomui.sdk.RazorpaySdk
 import org.json.JSONObject
 
 class CardOtpOperations(
   private val SDKOwner: RazorpaySdkOwner,
   private val interactiveOperations: InteractiveOperationCoordinator,
+  timeoutScheduler: NativeOperationTimeoutScheduler,
+  timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
 ) {
   private val machine = CardOtpStateMachine(
     SDKOwner,
     interactiveOperations,
+    timeoutScheduler,
+    timeoutMillis,
   )
 
   fun handlers(): Map<String, OperationHandler> = mapOf(
@@ -37,12 +47,15 @@ class CardOtpOperations(
     const val OPERATION_RESEND = "cards.otp.resend.v1"
     const val OPERATION_REDIRECT = "cards.otp.redirect.v1"
     const val OPERATION_CANCEL = "cards.otp.cancel.v1"
+    const val DEFAULT_TIMEOUT_MILLIS = 60_000L
   }
 }
 
 private class CardOtpStateMachine(
   private val SDKOwner: RazorpaySdkOwner,
   private val interactiveOperations: InteractiveOperationCoordinator,
+  private val timeoutScheduler: NativeOperationTimeoutScheduler,
+  private val timeoutMillis: Long,
 ) {
   private val lock = Any()
   private var state: State = State.Idle
@@ -75,7 +88,7 @@ private class CardOtpStateMachine(
     val checking = synchronized(lock) {
       State.CheckingEligibility(session.id, session.flowSettlement, SDK).also {
         state = it
-        pendingOperation = PendingOperation(session.id, settlement)
+        startPendingDeadlineLocked(session.id, settlement)
       }
     }
 
@@ -116,7 +129,7 @@ private class CardOtpStateMachine(
       val active = state as? State.Eligible ?: throw invalidState()
       State.GeneratingOtp(active.sessionId, active.flowSettlement, active.SDK).also {
         state = it
-        pendingOperation = PendingOperation(active.sessionId, settlement)
+        startPendingDeadlineLocked(active.sessionId, settlement)
       }
     }
 
@@ -157,7 +170,7 @@ private class CardOtpStateMachine(
       val active = state as? State.OtpGenerated ?: throw invalidState()
       State.ResendingOtp(active.sessionId, active.flowSettlement, active.SDK).also {
         state = it
-        pendingOperation = PendingOperation(active.sessionId, settlement)
+        startPendingDeadlineLocked(active.sessionId, settlement)
       }
     }
 
@@ -194,30 +207,55 @@ private class CardOtpStateMachine(
       val active = state as? State.OtpGenerated ?: throw invalidState()
       State.SubmittingOtp(active.sessionId, active.flowSettlement, active.SDK).also {
         state = it
-        pendingOperation = PendingOperation(active.sessionId, settlement)
+        startPendingDeadlineLocked(active.sessionId, settlement)
       }
     }
 
     try {
-      submitting.SDK.submitOtp(otp, object : CardOtpBooleanResult {
-        override fun onResult(success: Boolean) {
-          val shouldFinish = synchronized(lock) {
-            if (state !== submitting) return@synchronized null
+      submitting.SDK.submitOtp(otp, object : CardOtpSubmitResult {
+        override fun onOtpRejected() {
+          val ownsState = synchronized(lock) {
+            if (state !== submitting) return@synchronized false
             clearPendingOperationLocked(submitting.sessionId, settlement)
-            state = if (success) {
-              State.Idle
-            } else {
-              State.OtpGenerated(submitting.sessionId, submitting.flowSettlement, submitting.SDK)
-            }
-            success
+            state = State.OtpGenerated(
+              submitting.sessionId,
+              submitting.flowSettlement,
+              submitting.SDK,
+            )
+            true
           }
-          if (shouldFinish == null) return
-          if (success) {
-            settlement.resolve(JSONObject().put("onOtpSubmitError", false).toString())
-          } else {
+          if (ownsState) {
             settlement.reject(otpFailure("Razorpay rejected the native card OTP."))
           }
-          if (shouldFinish) submitting.flowSettlement.resolve("{}")
+        }
+
+        override fun onPaymentSuccess(data: PaymentCallbackData) {
+          val ownsState = finishSubmitting(submitting, settlement)
+          if (!ownsState) return
+          try {
+            if (data.paymentId.isNullOrBlank()) {
+              settlement.reject(invalidPaymentResponse())
+            } else {
+              settlement.resolve(JSONObject().put("onOtpSubmitError", false).toString())
+            }
+          } finally {
+            submitting.flowSettlement.resolve("{}")
+          }
+        }
+
+        override fun onPaymentFailure(code: Int, description: String?, data: JSONObject) {
+          val ownsState = finishSubmitting(submitting, settlement)
+          if (!ownsState) return
+          try {
+            val error = try {
+              paymentFailure(code, description, data)
+            } catch (_: Exception) {
+              paymentFailureWithoutDetails(code, description)
+            }
+            settlement.reject(error)
+          } finally {
+            submitting.flowSettlement.resolve("{}")
+          }
         }
       })
     } catch (_: Exception) {
@@ -252,11 +290,13 @@ private class CardOtpStateMachine(
       settlement.resolve(JSONObject().put("success", true).toString())
       redirecting.flowSettlement.resolve("{}")
     } catch (_: Exception) {
-      synchronized(lock) {
-        if (state !== redirecting) return@synchronized
-        state = redirecting.previousState
+      val ownsState = synchronized(lock) {
+        if (state !== redirecting) return@synchronized false
+        state = State.Idle
         clearPendingOperationLocked(redirecting.sessionId, settlement)
+        true
       }
+      if (ownsState) redirecting.flowSettlement.resolve("{}")
       throw sdkException()
     }
   }
@@ -287,7 +327,10 @@ private class CardOtpStateMachine(
           }
           pendingOperation
             ?.takeIf { it.sessionId === sessionId }
-            ?.also { pendingOperation = null }
+            ?.also {
+              pendingOperation = null
+              it.cancelTimeout()
+            }
         }
         pending?.settlement?.reject(error)
       }
@@ -307,16 +350,56 @@ private class CardOtpStateMachine(
     val pending = pendingOperation
     if (pending?.sessionId === sessionId && pending.settlement === settlement) {
       pendingOperation = null
+      pending.cancelTimeout()
     }
   }
 
   private fun rejectPendingOperationLocked(sessionId: Any, error: NativeError) {
     pendingOperation
       ?.takeIf { it.sessionId === sessionId }
-      ?.also { pendingOperation = null }
+      ?.also {
+        pendingOperation = null
+        it.cancelTimeout()
+      }
       ?.settlement
       ?.reject(error)
   }
+
+  private fun startPendingDeadlineLocked(sessionId: Any, settlement: Settlement) {
+    val pending = PendingOperation(sessionId, settlement)
+    pendingOperation = pending
+    val cancellation = timeoutScheduler.schedule(timeoutMillis) {
+      onPendingTimeout(pending)
+    }
+    pending.timeoutCancellation = cancellation
+    if (pendingOperation !== pending) cancellation.cancel()
+  }
+
+  private fun onPendingTimeout(pending: PendingOperation) {
+    val active = synchronized(lock) {
+      if (pendingOperation !== pending) return@synchronized null
+      val current = state as? ActiveState
+      if (current?.sessionId !== pending.sessionId) return@synchronized null
+      pendingOperation = null
+      pending.cancelTimeout()
+      state = State.Idle
+      current
+    } ?: return
+
+    try {
+      pending.settlement.reject(timeoutError())
+    } finally {
+      active.flowSettlement.resolve("{}")
+    }
+  }
+
+  private fun finishSubmitting(submitting: State.SubmittingOtp, settlement: Settlement): Boolean =
+    synchronized(lock) {
+      if (state !== submitting) return@synchronized false
+      state = State.Idle
+      clearPendingOperationLocked(submitting.sessionId, settlement)
+      true
+    }
 
   private fun requireFollowUpPayload(payload: JSONObject) {
     if (payload.length() == 0) return
@@ -353,6 +436,39 @@ private class CardOtpStateMachine(
     ),
   )
 
+  private fun invalidPaymentResponse() = NativeError(
+    code = "E_SDK",
+    message = "Razorpay returned an invalid payment response.",
+  )
+
+  private fun paymentFailure(code: Int, description: String?, data: JSONObject): NativeError {
+    val failure = paymentFailureWithoutDetails(code, description)
+    return failure.copy(
+      details = JSONObject()
+        .put("sdkCode", code)
+        .put("data", filterPublicPaymentData(data)),
+    )
+  }
+
+  private fun paymentFailureWithoutDetails(code: Int, description: String?): NativeError {
+    val cancelled = code == BaseRazorpay.PAYMENT_CANCELED ||
+      description?.contains(CANCELLED_BY_USER, ignoreCase = true) == true ||
+      description?.contains(CANCELED_BY_USER, ignoreCase = true) == true
+    return NativeError(
+      code = if (cancelled) "E_CANCELLED" else "E_PAYMENT_FAILED",
+      message = if (cancelled) {
+        "The payment was cancelled."
+      } else {
+        "Razorpay could not complete the payment."
+      },
+    )
+  }
+
+  private fun timeoutError() = NativeError(
+    code = "E_SDK",
+    message = "The Razorpay SDK operation timed out.",
+  )
+
   private data class StartedSession(
     val id: Any,
     val flowSettlement: Settlement,
@@ -363,10 +479,22 @@ private class CardOtpStateMachine(
     }
   }
 
-  private data class PendingOperation(
+  private class PendingOperation(
     val sessionId: Any,
     val settlement: Settlement,
-  )
+  ) {
+    var timeoutCancellation: TimeoutCancellation? = null
+
+    fun cancelTimeout() {
+      timeoutCancellation?.cancel()
+      timeoutCancellation = null
+    }
+  }
+
+  companion object {
+    private const val CANCELLED_BY_USER = "cancelled by user"
+    private const val CANCELED_BY_USER = "canceled by user"
+  }
 }
 
 private sealed interface State {

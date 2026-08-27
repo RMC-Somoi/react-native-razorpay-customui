@@ -46,6 +46,16 @@ interface CardOtpBooleanResult {
   fun onResult(success: Boolean)
 }
 
+interface CardOtpSubmitResult {
+  /** The SDK accepted the request but requires another OTP attempt. */
+  fun onOtpRejected()
+
+  /** The pinned Android SDK reports terminal OTP success through its payment listener. */
+  fun onPaymentSuccess(data: PaymentCallbackData)
+
+  fun onPaymentFailure(code: Int, description: String?, data: JSONObject)
+}
+
 interface VpaValidationResult {
   fun onSuccess(data: JSONObject)
 
@@ -119,7 +129,7 @@ interface RazorpaySdk {
     throw UnsupportedOperationException("Native card OTP resend is unavailable.")
   }
 
-  fun submitOtp(otp: String, result: CardOtpBooleanResult) {
+  fun submitOtp(otp: String, result: CardOtpSubmitResult) {
     throw UnsupportedOperationException("Native card OTP submit is unavailable.")
   }
 
@@ -141,15 +151,31 @@ fun interface RazorpaySdkFactory {
 
 class AndroidRazorpaySdkFactory : RazorpaySdkFactory {
   override fun create(activity: Activity, keyId: String): RazorpaySdk =
-    AndroidRazorpaySdk.interactive(activity, Razorpay(activity, keyId))
+    AndroidRazorpaySdk.interactive(
+      activity,
+      PaymentResultForwardingRazorpay(activity, keyId),
+    )
 
   override fun createNonInteractive(activity: Activity, keyId: String): RazorpaySdk =
-    AndroidRazorpaySdk.nonInteractive(activity, Razorpay(activity, keyId))
+    AndroidRazorpaySdk.nonInteractive(
+      activity,
+      PaymentResultForwardingRazorpay(activity, keyId),
+    )
+}
+
+/** Exposes the protected listener required by Custom UI's separate card OTP calls. */
+private class PaymentResultForwardingRazorpay(
+  activity: Activity,
+  keyId: String,
+) : Razorpay(activity, keyId) {
+  fun installPaymentResultListener(listener: PaymentResultWithDataListener?) {
+    paymentResultWithDataListener = listener
+  }
 }
 
 private class AndroidRazorpaySdk(
   private val activity: Activity,
-  private val razorpay: Razorpay,
+  private val razorpay: PaymentResultForwardingRazorpay,
   private val paymentWebView: WebView?,
   private val paymentDialog: Dialog?,
 ) : RazorpaySdk {
@@ -248,31 +274,33 @@ private class AndroidRazorpaySdk(
       ViewGroup.LayoutParams.MATCH_PARENT,
       ViewGroup.LayoutParams.MATCH_PARENT,
     )
-    razorpay.submit(options, object : PaymentResultWithDataListener {
-      override fun onPaymentSuccess(paymentId: String?, paymentData: PaymentData?) {
-        try {
-          result.onSuccess(
-            PaymentCallbackData(
-              paymentId = paymentId,
-              orderId = paymentData?.orderId,
-              signature = paymentData?.signature,
-              data = paymentData?.data ?: JSONObject(),
-            ),
-          )
-        } catch (_: Exception) {
-          result.onFailure(BaseRazorpay.PARSING_ERROR, null, JSONObject())
-        }
-      }
+    razorpay.submit(options, paymentResultListener(result))
+  }
 
-      override fun onPaymentError(code: Int, description: String?, paymentData: PaymentData?) {
-        val data = try {
-          paymentData?.data ?: JSONObject()
-        } catch (_: Exception) {
-          JSONObject()
-        }
-        result.onFailure(code, description, data)
+  private fun paymentResultListener(result: PaymentResult) = object : PaymentResultWithDataListener {
+    override fun onPaymentSuccess(paymentId: String?, paymentData: PaymentData?) {
+      try {
+        result.onSuccess(
+          PaymentCallbackData(
+            paymentId = paymentId,
+            orderId = paymentData?.orderId,
+            signature = paymentData?.signature,
+            data = paymentData?.data ?: JSONObject(),
+          ),
+        )
+      } catch (_: Exception) {
+        result.onFailure(BaseRazorpay.PARSING_ERROR, null, JSONObject())
       }
-    })
+    }
+
+    override fun onPaymentError(code: Int, description: String?, paymentData: PaymentData?) {
+      val data = try {
+        paymentData?.data ?: JSONObject()
+      } catch (_: Exception) {
+        JSONObject()
+      }
+      result.onFailure(code, description, data)
+    }
   }
 
   override fun getCardsFlow(options: JSONObject, result: CardOtpBooleanResult) {
@@ -317,7 +345,18 @@ private class AndroidRazorpaySdk(
     })
   }
 
-  override fun submitOtp(otp: String, result: CardOtpBooleanResult) {
+  override fun submitOtp(otp: String, result: CardOtpSubmitResult) {
+    val terminalPayment = object : PaymentResult {
+      override fun onSuccess(data: PaymentCallbackData) {
+        result.onPaymentSuccess(data)
+      }
+
+      override fun onFailure(code: Int, description: String?, data: JSONObject) {
+        result.onPaymentFailure(code, description, data)
+      }
+    }
+    paymentResult = terminalPayment
+    razorpay.installPaymentResultListener(paymentResultListener(terminalPayment))
     razorpay.otpSubmit(otp, object : CardsFlowCallback {
       override fun isNativeOtpEnabled(enabled: Boolean) = Unit
 
@@ -326,7 +365,7 @@ private class AndroidRazorpaySdk(
       override fun otpResendResponse(success: Boolean) = Unit
 
       override fun onOtpSubmitError(hasError: Boolean) {
-        result.onResult(!hasError)
+        if (hasError) result.onOtpRejected()
       }
     })
   }
@@ -341,6 +380,7 @@ private class AndroidRazorpaySdk(
 
   override fun release() {
     paymentResult = null
+    razorpay.installPaymentResultListener(null)
     paymentDialog?.setOnCancelListener(null)
     paymentDialog?.dismiss()
     paymentWebView?.let { webView ->
@@ -352,7 +392,7 @@ private class AndroidRazorpaySdk(
   }
 
   companion object {
-    fun interactive(activity: Activity, razorpay: Razorpay): AndroidRazorpaySdk {
+    fun interactive(activity: Activity, razorpay: PaymentResultForwardingRazorpay): AndroidRazorpaySdk {
       val webView = WebView(activity)
       val dialog = Dialog(activity, android.R.style.Theme_DeviceDefault_Light_NoActionBar).apply {
         setContentView(webView)
@@ -370,7 +410,7 @@ private class AndroidRazorpaySdk(
       }
     }
 
-    fun nonInteractive(activity: Activity, razorpay: Razorpay): AndroidRazorpaySdk =
+    fun nonInteractive(activity: Activity, razorpay: PaymentResultForwardingRazorpay): AndroidRazorpaySdk =
       AndroidRazorpaySdk(activity, razorpay, null, null)
   }
 }

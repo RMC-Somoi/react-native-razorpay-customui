@@ -1,0 +1,57 @@
+# Changelog
+
+## Unreleased
+
+- Implement `sdk.getVersions()`, `paymentMethods.get()`, `upi.getApps()`, and
+  `cards.validate()` on Android and iOS.
+- Return one flat cross-platform UPI app shape, including recurring-app
+  discovery where supported by the pinned native SDKs.
+- Preserve unmodeled payment-method fields under `raw` and return card network
+  and expected-length metadata when the native SDK provides them.
+- Implement direct Custom UI payment submission on Android and iOS for card,
+  netbanking, wallet, UPI intent, and recurring payloads.
+- Add typed payment-instrument fields, stable success/cancellation/failure
+  results, recursive callback redaction, and one-active-payment enforcement.
+- Add extended native capability bindings for VPA validation, Android GPay
+  registration, recommendations, subscription amount lookup, bank/wallet logos,
+  Android CRED installation, iOS CRED payment, and iOS external payment entity
+  registration.
+- Add host-adapter-gated Amazon Pay and UPI Turbo contracts. Missing native
+  plugin registration rejects `E_UNAVAILABLE`; the package does not add
+  unpinned plugin dependencies or fall back to hosted Checkout.
+- Implement the complete native card OTP lifecycle on both platforms, including
+  explicit flow state, per-invocation callback identity, cancellation, resend,
+  redirect, terminal settlement, and stale-callback rejection.
+- Share one interactive-operation coordinator across standard payment, card
+  OTP, Amazon Pay, external payment, and UPI Turbo paths.
+- Reject recursive Key Secret aliases before the native SDK boundary and filter
+  native success and error dictionaries through fail-closed recursive
+  allowlists.
+- Validate payment amounts, currencies, method-specific fields, SDK envelopes,
+  payment identifiers, error codes, and JSON-safe values at runtime.
+- Decode native response JSON from `unknown` through operation-specific
+  runtime decoders. Reject malformed SDK-version and payment-success envelopes,
+  including wrong-typed optional payment identifiers.
+- Use one canonical payment-success decoder across payment-producing clients.
+  Typed identifiers now come only from documented top-level envelope fields.
+- Replace inferred UPI Turbo action rules with explicit account, PIN, TPV, and
+  mandate serializers. Reject malformed known object fields consistently in
+  TypeScript, Android, and iOS, and require exact keyed clear/destroy payloads.
+- Centralize native request readers and harden iOS callback serialization so
+  malformed SDK or plugin values reject safely instead of raising Objective-C
+  exceptions or crossing the bridge as unchecked shapes.
+- Pin Android Custom UI `3.10.15`, Android Core `1.0.18`, iOS Custom UI `2.2.1`,
+  and iOS Core `1.0.9` exactly. Pin React Native compatibility to `0.86.0` while
+  the New Architecture build matrix remains version-specific.
+- Align React and Node compatibility metadata with React Native 0.86.0 instead
+  of accepting combinations that its own peer and engine ranges reject.
+- Align the CocoaPods deployment target and documented device matrix with React
+  Native 0.86.0's iOS 15.1 minimum.
+- Add public API compile fixtures, a 32-operation native coverage manifest,
+  package-content checks, dependency audit policy, Android release tests, and
+  Linux-runnable iOS Foundation tests in CI.
+- Include the referenced security, native dependency, and host-adapter guides
+  in the package tarball while excluding internal audit and agent artifacts.
+- Replace the example's console logging with a guarded payment console that
+  validates test inputs, times out verification requests, prevents concurrent
+  submissions, clears transient values, and renders only safe status fields.

@@ -1,0 +1,1961 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Independent architecture, correctness, security, and release-readiness audit of react-native-razorpay-customui."
+    />
+    <title>Package audit: react-native-razorpay-customui</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f1ecdf;
+        --paper-deep: #e5ddcd;
+        --ink: #171a19;
+        --muted: #5d625d;
+        --line: #b9b09f;
+        --red: #a82b21;
+        --red-dark: #6d1712;
+        --amber: #b26612;
+        --green: #245d43;
+        --blue: #225d72;
+        --panel: rgba(255, 253, 247, 0.78);
+        --mono: 'IBM Plex Mono', 'Courier New', monospace;
+        --body: 'Iowan Old Style', 'Palatino Linotype', Palatino, serif;
+        --display:
+          'Avenir Next Condensed', 'Franklin Gothic Medium', sans-serif;
+        --shadow: 0 18px 45px rgba(37, 31, 22, 0.1);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        color: var(--ink);
+        background:
+          linear-gradient(rgba(62, 53, 39, 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(62, 53, 39, 0.025) 1px, transparent 1px),
+          var(--paper);
+        background-size: 26px 26px;
+        font-family: var(--body);
+        font-size: 17px;
+        line-height: 1.58;
+      }
+
+      a {
+        color: var(--blue);
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.18em;
+      }
+
+      a:hover {
+        color: var(--red-dark);
+      }
+
+      code,
+      pre,
+      .mono {
+        font-family: var(--mono);
+      }
+
+      code {
+        font-size: 0.82em;
+        background: rgba(23, 26, 25, 0.07);
+        border-radius: 3px;
+        padding: 0.1em 0.32em;
+      }
+
+      .skip-link {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        z-index: 20;
+        padding: 8px 12px;
+        background: var(--ink);
+        color: white;
+        transform: translateY(-150%);
+      }
+
+      .skip-link:focus {
+        transform: translateY(0);
+      }
+
+      .masthead {
+        min-height: 78vh;
+        display: grid;
+        grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.55fr);
+        align-items: end;
+        gap: clamp(32px, 7vw, 110px);
+        padding: clamp(42px, 8vw, 110px) clamp(24px, 7vw, 120px) 64px;
+        position: relative;
+        overflow: hidden;
+        border-bottom: 1px solid var(--ink);
+      }
+
+      .masthead::before {
+        content: '';
+        position: absolute;
+        width: min(58vw, 760px);
+        aspect-ratio: 1;
+        right: -15vw;
+        top: -35%;
+        border: 1px solid rgba(168, 43, 33, 0.35);
+        border-radius: 50%;
+        box-shadow:
+          0 0 0 50px rgba(168, 43, 33, 0.035),
+          0 0 0 110px rgba(168, 43, 33, 0.025);
+      }
+
+      .eyebrow,
+      .kicker {
+        margin: 0 0 14px;
+        color: var(--red-dark);
+        font-family: var(--mono);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+
+      h1,
+      h2,
+      h3,
+      h4 {
+        font-family: var(--display);
+        font-weight: 800;
+        letter-spacing: -0.025em;
+        line-height: 1.02;
+      }
+
+      h1 {
+        max-width: 960px;
+        margin: 0;
+        font-size: clamp(3.4rem, 8vw, 8rem);
+        text-transform: uppercase;
+      }
+
+      .dek {
+        max-width: 790px;
+        margin: 30px 0 0;
+        color: #343835;
+        font-size: clamp(1.2rem, 2vw, 1.65rem);
+        line-height: 1.4;
+      }
+
+      .stamp-wrap {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 260px;
+      }
+
+      .stamp {
+        width: min(270px, 72vw);
+        aspect-ratio: 1;
+        display: grid;
+        place-items: center;
+        border: 10px double var(--red);
+        border-radius: 50%;
+        color: var(--red);
+        font-family: var(--display);
+        font-size: clamp(2.9rem, 6vw, 5rem);
+        font-weight: 900;
+        letter-spacing: 0.05em;
+        line-height: 0.82;
+        text-align: center;
+        text-transform: uppercase;
+        transform: rotate(-8deg);
+        opacity: 0.9;
+      }
+
+      .stamp small {
+        display: block;
+        margin-top: 13px;
+        font-family: var(--mono);
+        font-size: 0.62rem;
+        letter-spacing: 0.12em;
+      }
+
+      .meta-strip {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        background: var(--ink);
+        color: white;
+        border-bottom: 1px solid var(--ink);
+      }
+
+      .meta-item {
+        min-height: 108px;
+        padding: 23px clamp(18px, 3vw, 42px);
+        border-right: 1px solid rgba(255, 255, 255, 0.18);
+      }
+
+      .meta-item:last-child {
+        border-right: 0;
+      }
+
+      .meta-item span {
+        display: block;
+        margin-bottom: 6px;
+        color: #d1c9b9;
+        font-family: var(--mono);
+        font-size: 0.67rem;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+
+      .meta-item strong {
+        font-family: var(--display);
+        font-size: clamp(1.2rem, 2vw, 1.55rem);
+        letter-spacing: -0.01em;
+      }
+
+      .shell {
+        display: grid;
+        grid-template-columns: 238px minmax(0, 980px);
+        justify-content: center;
+        gap: clamp(38px, 7vw, 94px);
+        padding: 72px clamp(22px, 5vw, 70px) 120px;
+      }
+
+      nav {
+        position: sticky;
+        top: 28px;
+        align-self: start;
+        padding: 20px 0;
+        border-top: 4px solid var(--ink);
+        border-bottom: 1px solid var(--line);
+      }
+
+      nav p {
+        margin: 0 0 13px;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+      }
+
+      nav a {
+        display: block;
+        padding: 6px 0;
+        color: var(--ink);
+        font-family: var(--display);
+        font-size: 0.95rem;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      nav a:hover {
+        color: var(--red);
+        transform: translateX(3px);
+      }
+
+      main {
+        min-width: 0;
+      }
+
+      section {
+        scroll-margin-top: 28px;
+        margin-bottom: 98px;
+      }
+
+      .section-number {
+        display: block;
+        margin-bottom: 9px;
+        color: var(--red);
+        font-family: var(--mono);
+        font-size: 0.73rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+      }
+
+      h2 {
+        margin: 0 0 28px;
+        padding-bottom: 18px;
+        border-bottom: 4px solid var(--ink);
+        font-size: clamp(2.3rem, 5vw, 4.1rem);
+      }
+
+      h3 {
+        margin: 35px 0 12px;
+        font-size: clamp(1.5rem, 2.7vw, 2.15rem);
+      }
+
+      h4 {
+        margin: 0 0 8px;
+        font-size: 1.15rem;
+      }
+
+      p {
+        margin: 0 0 1em;
+      }
+
+      .lead {
+        max-width: 850px;
+        font-size: 1.25rem;
+        line-height: 1.55;
+      }
+
+      .verdict {
+        display: grid;
+        grid-template-columns: 1.45fr 0.55fr;
+        gap: 32px;
+        margin: 34px 0;
+        padding: clamp(24px, 4vw, 42px);
+        color: white;
+        background: var(--red-dark);
+        box-shadow: var(--shadow);
+      }
+
+      .verdict h3 {
+        margin-top: 0;
+        font-size: clamp(2rem, 4vw, 3.3rem);
+      }
+
+      .verdict p:last-child {
+        margin-bottom: 0;
+      }
+
+      .verdict-count {
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        border-left: 1px solid rgba(255, 255, 255, 0.3);
+        font-family: var(--display);
+        text-align: center;
+      }
+
+      .verdict-count strong {
+        font-size: 5rem;
+        line-height: 1;
+      }
+
+      .verdict-count span {
+        font-family: var(--mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+      }
+
+      .scoreboard,
+      .metric-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1px;
+        margin: 35px 0;
+        border: 1px solid var(--line);
+        background: var(--line);
+      }
+
+      .score,
+      .metric {
+        min-height: 145px;
+        padding: 24px;
+        background: var(--panel);
+      }
+
+      .score span,
+      .metric span {
+        display: block;
+        margin-bottom: 10px;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.11em;
+        text-transform: uppercase;
+      }
+
+      .score strong,
+      .metric strong {
+        display: block;
+        margin-bottom: 7px;
+        font-family: var(--display);
+        font-size: 1.45rem;
+        line-height: 1.05;
+      }
+
+      .score p,
+      .metric p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.9rem;
+        line-height: 1.35;
+      }
+
+      .status-good {
+        color: var(--green);
+      }
+
+      .status-warn {
+        color: var(--amber);
+      }
+
+      .status-bad {
+        color: var(--red);
+      }
+
+      .callout {
+        margin: 28px 0;
+        padding: 22px 25px;
+        border-left: 7px solid var(--blue);
+        background: rgba(255, 253, 247, 0.7);
+      }
+
+      .callout strong {
+        font-family: var(--display);
+      }
+
+      .callout.danger {
+        border-left-color: var(--red);
+      }
+
+      .callout.good {
+        border-left-color: var(--green);
+      }
+
+      .table-wrap {
+        margin: 26px 0 35px;
+        overflow-x: auto;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        box-shadow: 0 8px 26px rgba(40, 33, 22, 0.06);
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.93rem;
+      }
+
+      th,
+      td {
+        padding: 13px 15px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        vertical-align: top;
+      }
+
+      th {
+        color: white;
+        background: var(--ink);
+        font-family: var(--mono);
+        font-size: 0.68rem;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+      }
+
+      tbody tr:last-child td {
+        border-bottom: 0;
+      }
+
+      tbody tr:hover td {
+        background: rgba(178, 102, 18, 0.055);
+      }
+
+      .tag {
+        display: inline-block;
+        margin: 2px 4px 2px 0;
+        padding: 3px 7px;
+        border: 1px solid currentColor;
+        border-radius: 999px;
+        font-family: var(--mono);
+        font-size: 0.63rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        line-height: 1.3;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+
+      .tag.good {
+        color: var(--green);
+      }
+
+      .tag.warn {
+        color: var(--amber);
+      }
+
+      .tag.bad {
+        color: var(--red);
+      }
+
+      .finding-list {
+        display: grid;
+        gap: 22px;
+      }
+
+      .finding {
+        display: grid;
+        grid-template-columns: 82px minmax(0, 1fr);
+        gap: 24px;
+        padding: 28px;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        box-shadow: 0 10px 28px rgba(40, 33, 22, 0.055);
+      }
+
+      .finding-id {
+        font-family: var(--display);
+        font-size: 1.28rem;
+        font-weight: 900;
+      }
+
+      .critical .finding-id,
+      .high .finding-id {
+        color: var(--red);
+      }
+
+      .medium .finding-id {
+        color: var(--amber);
+      }
+
+      .finding h3 {
+        margin: 0 0 11px;
+        font-size: 1.55rem;
+      }
+
+      .finding p {
+        margin-bottom: 0.72em;
+      }
+
+      .finding p:last-child {
+        margin-bottom: 0;
+      }
+
+      .evidence,
+      .fix {
+        padding-left: 14px;
+        border-left: 2px solid var(--line);
+        color: #3e423f;
+        font-size: 0.92rem;
+      }
+
+      .evidence strong,
+      .fix strong {
+        color: var(--ink);
+        font-family: var(--display);
+      }
+
+      .probe {
+        margin: 18px 0 0;
+        overflow-x: auto;
+        padding: 18px;
+        color: #f4efe5;
+        background: #202421;
+        border-left: 5px solid var(--red);
+        font-size: 0.77rem;
+        line-height: 1.55;
+        white-space: pre-wrap;
+      }
+
+      .good-list,
+      .plain-list,
+      .remediation {
+        margin: 18px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .good-list li,
+      .plain-list li {
+        position: relative;
+        margin: 0 0 14px;
+        padding-left: 27px;
+      }
+
+      .good-list li::before {
+        content: '+';
+        position: absolute;
+        left: 0;
+        color: var(--green);
+        font-family: var(--mono);
+        font-weight: 800;
+      }
+
+      .plain-list li::before {
+        content: '·';
+        position: absolute;
+        left: 3px;
+        font-weight: 900;
+      }
+
+      .remediation {
+        counter-reset: remedies;
+      }
+
+      .remediation li {
+        counter-increment: remedies;
+        display: grid;
+        grid-template-columns: 72px minmax(0, 1fr);
+        gap: 20px;
+        padding: 26px 0;
+        border-top: 1px solid var(--line);
+      }
+
+      .remediation li::before {
+        content: '0' counter(remedies);
+        color: var(--red);
+        font-family: var(--display);
+        font-size: 2.2rem;
+        font-weight: 900;
+        line-height: 1;
+      }
+
+      .remediation h3 {
+        margin: 0 0 8px;
+        font-size: 1.4rem;
+      }
+
+      .remediation p {
+        margin: 0;
+      }
+
+      .method-note {
+        padding: 24px;
+        border: 1px dashed var(--line);
+        color: var(--muted);
+        background: rgba(255, 255, 255, 0.3);
+        font-size: 0.92rem;
+      }
+
+      footer {
+        padding: 35px clamp(22px, 7vw, 120px) 52px;
+        color: #d9d3c7;
+        background: var(--ink);
+      }
+
+      footer p {
+        max-width: 950px;
+        margin: 0;
+      }
+
+      @media (max-width: 900px) {
+        .masthead {
+          min-height: auto;
+          grid-template-columns: 1fr;
+        }
+
+        .stamp-wrap {
+          justify-content: start;
+          min-height: 210px;
+        }
+
+        .stamp {
+          width: 205px;
+        }
+
+        .meta-strip {
+          grid-template-columns: repeat(2, 1fr);
+        }
+
+        .meta-item:nth-child(2) {
+          border-right: 0;
+        }
+
+        .shell {
+          grid-template-columns: 1fr;
+        }
+
+        nav {
+          position: static;
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 3px 20px;
+        }
+
+        nav p {
+          grid-column: 1 / -1;
+        }
+
+        .scoreboard,
+        .metric-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+
+      @media (max-width: 620px) {
+        body {
+          font-size: 16px;
+        }
+
+        .masthead {
+          padding: 40px 20px;
+        }
+
+        h1 {
+          font-size: 3.25rem;
+        }
+
+        .meta-strip,
+        .scoreboard,
+        .metric-grid,
+        .verdict {
+          grid-template-columns: 1fr;
+        }
+
+        .meta-item {
+          border-right: 0;
+          border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+        }
+
+        .verdict-count {
+          padding-top: 20px;
+          border-top: 1px solid rgba(255, 255, 255, 0.3);
+          border-left: 0;
+        }
+
+        .finding {
+          grid-template-columns: 1fr;
+          gap: 8px;
+          padding: 22px;
+        }
+
+        .remediation li {
+          grid-template-columns: 48px minmax(0, 1fr);
+        }
+      }
+
+      @media print {
+        body {
+          background: white;
+          font-size: 11pt;
+        }
+
+        .masthead {
+          min-height: auto;
+          padding: 28px 0;
+        }
+
+        nav {
+          display: none;
+        }
+
+        .shell {
+          display: block;
+          padding: 36px 0;
+        }
+
+        section,
+        .finding {
+          break-inside: avoid;
+        }
+
+        .finding,
+        .score,
+        .metric,
+        .table-wrap {
+          box-shadow: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#report">Skip to report</a>
+
+    <header class="masthead">
+      <div>
+        <p class="eyebrow">Independent package audit / 26 August 2026</p>
+        <h1>Payment boundary under review</h1>
+        <p class="dek">
+          A full review of scope, architecture, native contracts, correctness,
+          security, tests, packaging, dependencies, documentation, and release
+          readiness for <code>react-native-razorpay-customui</code>.
+        </p>
+      </div>
+      <div class="stamp-wrap" aria-label="Release recommendation: hold">
+        <div class="stamp">Hold<small>Do not release</small></div>
+      </div>
+    </header>
+
+    <div class="meta-strip" aria-label="Audit metadata">
+      <div class="meta-item">
+        <span>Snapshot</span>
+        <strong>main @ 7bda18e94a11</strong>
+      </div>
+      <div class="meta-item">
+        <span>Surface</span>
+        <strong>32 public operations</strong>
+      </div>
+      <div class="meta-item">
+        <span>Snapshot findings</span>
+        <strong>2 critical, 7 high</strong>
+      </div>
+      <div class="meta-item">
+        <span>Audit environment</span>
+        <strong>Linux + Android</strong>
+      </div>
+    </div>
+
+    <div class="shell">
+      <nav aria-label="Report sections">
+        <p>Contents</p>
+        <a href="#verdict">01 Verdict</a>
+        <a href="#scope">02 Scope and progress</a>
+        <a href="#architecture">03 Architecture</a>
+        <a href="#correctness">04 Correctness</a>
+        <a href="#security">05 Security</a>
+        <a href="#future">06 Future readiness</a>
+        <a href="#verification">07 Verification</a>
+        <a href="#remediation">08 Remediation</a>
+        <a href="#method">09 Method and limits</a>
+      </nav>
+
+      <main id="report">
+        <section id="verdict">
+          <div class="callout good">
+            <strong>Remediation update, 26 August 2026.</strong> The source and
+            automated-test work for C-01 through C-02, H-01 through H-07, and
+            M-01 through M-07 is implemented. The integrated run passed 95
+            JavaScript tests, 81 Android tests in each build variant, the
+            Android library release and four-ABI example build, frozen install,
+            lint, typecheck, package build, reviewed dependency audit, and a
+            225-file package dry-run. The original findings below remain as the
+            record of the audited snapshot. The release recommendation remains
+            <em>hold</em> until macOS/XCTest/archive, physical-device payment and
+            OTP, and real private-plugin/account gates pass.
+          </div>
+          <span class="section-number">01 / Executive verdict</span>
+          <h2>Substantial code. Unsafe release.</h2>
+          <p class="lead">
+            The package is a serious prerelease implementation, not a stub. Its
+            public shape and transport architecture are strong. The complete
+            system is not correct or secure enough for production payment use in
+            the audited snapshot.
+          </p>
+
+          <div class="verdict">
+            <div>
+              <h3>Release recommendation: hold</h3>
+              <p>
+                Do not publish or integrate this package into a production
+                payment path until the critical and high findings are fixed,
+                cross-layer contract tests pass, Android and iOS native test
+                suites run in CI, and the real-device matrix is complete.
+              </p>
+            </div>
+            <div class="verdict-count">
+              <strong>9</strong>
+              <span>release-blocking findings</span>
+            </div>
+          </div>
+
+          <div class="scoreboard" aria-label="Audit scorecard">
+            <article class="score">
+              <span>Architecture</span>
+              <strong class="status-good">Strong base</strong>
+              <p>
+                Modern TurboModule seam, stable namespaces, explicit adapters.
+              </p>
+            </article>
+            <article class="score">
+              <span>Implementation</span>
+              <strong class="status-warn">Broad, unfinished</strong>
+              <p>
+                All 32 operations are wired; acceptance is much further behind.
+              </p>
+            </article>
+            <article class="score">
+              <span>Correctness</span>
+              <strong class="status-bad">Blocked</strong>
+              <p>
+                Confirmed contract mismatches and cross-operation lifecycle
+                races.
+              </p>
+            </article>
+            <article class="score">
+              <span>Security</span>
+              <strong class="status-bad">Insufficient</strong>
+              <p>Fail-open redaction and unrestricted secret-shaped input.</p>
+            </article>
+            <article class="score">
+              <span>Verification</span>
+              <strong class="status-warn">One-sided</strong>
+              <p>
+                Good JS and Android signal; iOS and payment-device evidence
+                absent.
+              </p>
+            </article>
+            <article class="score">
+              <span>Release readiness</span>
+              <strong class="status-bad">No</strong>
+              <p>The repository's own release-hardening queue is incomplete.</p>
+            </article>
+          </div>
+
+          <div class="callout good">
+            <strong>No evidence of malicious behavior was found.</strong> The
+            audit found no committed Razorpay Key Secret, no raw payment
+            logging, no dynamic native dependency, and no silent fallback to
+            hosted Checkout. Those are real strengths. They do not cancel the
+            defects below.
+          </div>
+        </section>
+
+        <section id="scope">
+          <span class="section-number">02 / Scope and progress</span>
+          <h2>What this package actually is</h2>
+          <p class="lead">
+            It is a New Architecture React Native binding over Razorpay Custom
+            UI, with a typed Promise client in TypeScript, one Codegen JSON
+            dispatcher, Kotlin and Objective-C native adapters, lifecycle
+            ownership, native SDK pins, and an example application.
+          </p>
+
+          <div class="metric-grid">
+            <article class="metric">
+              <span>Public contract</span>
+              <strong>11 namespaces</strong>
+              <p>One factory and 32 versioned operations.</p>
+            </article>
+            <article class="metric">
+              <span>Native routing</span>
+              <strong>30 per platform</strong>
+              <p>
+                Each platform rejects two platform-only operations explicitly.
+              </p>
+            </article>
+            <article class="metric">
+              <span>Production footprint</span>
+              <strong>9,810 lines</strong>
+              <p>90 TS, TSX, Kotlin, Objective-C, and header files.</p>
+            </article>
+            <article class="metric">
+              <span>Test footprint</span>
+              <strong>6,826 lines</strong>
+              <p>36 TypeScript, Kotlin, and Objective-C test files.</p>
+            </article>
+            <article class="metric">
+              <span>Issue queue</span>
+              <strong>6 of 11 complete</strong>
+              <p>Issue 005 is active; 006 through 009 are not complete.</p>
+            </article>
+            <article class="metric">
+              <span>Example coverage</span>
+              <strong>4 user actions</strong>
+              <p>Version, methods, UPI discovery, and UPI intent submission.</p>
+            </article>
+          </div>
+
+          <h3>Capability inventory</h3>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Namespace</th>
+                  <th>Operations</th>
+                  <th>Android</th>
+                  <th>iOS</th>
+                  <th>Audit status</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>sdk</code></td>
+                  <td>1</td>
+                  <td>Version inventory</td>
+                  <td>Version inventory</td>
+                  <td><span class="tag good">foundation</span></td>
+                </tr>
+                <tr>
+                  <td><code>paymentMethods</code></td>
+                  <td>1</td>
+                  <td>Supported</td>
+                  <td>Supported</td>
+                  <td><span class="tag warn">device evidence due</span></td>
+                </tr>
+                <tr>
+                  <td><code>upi</code></td>
+                  <td>3</td>
+                  <td>Apps, VPA, GPay</td>
+                  <td>Apps and VPA; GPay unavailable</td>
+                  <td><span class="tag warn">device evidence due</span></td>
+                </tr>
+                <tr>
+                  <td><code>recommendations</code></td>
+                  <td>1</td>
+                  <td>Supported</td>
+                  <td>Supported</td>
+                  <td><span class="tag warn">source only</span></td>
+                </tr>
+                <tr>
+                  <td><code>subscriptions</code></td>
+                  <td>1</td>
+                  <td>ID request</td>
+                  <td>ID or options request</td>
+                  <td><span class="tag warn">source only</span></td>
+                </tr>
+                <tr>
+                  <td><code>assets</code></td>
+                  <td>3</td>
+                  <td>Bank and wallet logos</td>
+                  <td>Bank and wallet logos</td>
+                  <td><span class="tag warn">source only</span></td>
+                </tr>
+                <tr>
+                  <td><code>wallets</code></td>
+                  <td>3</td>
+                  <td>CRED check; Amazon adapter</td>
+                  <td>CRED pay; Amazon adapter</td>
+                  <td><span class="tag bad">lifecycle defect</span></td>
+                </tr>
+                <tr>
+                  <td><code>externalPayments</code></td>
+                  <td>1</td>
+                  <td>Unavailable</td>
+                  <td>Registered host entity</td>
+                  <td><span class="tag warn">adapter only</span></td>
+                </tr>
+                <tr>
+                  <td><code>upiTurbo</code></td>
+                  <td>10</td>
+                  <td>Host adapter required</td>
+                  <td>Host adapter required</td>
+                  <td>
+                    <span class="tag bad">race and lifecycle defects</span>
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>cards</code></td>
+                  <td>7</td>
+                  <td>Validation and native OTP</td>
+                  <td>Validation and native OTP</td>
+                  <td><span class="tag bad">contract defects</span></td>
+                </tr>
+                <tr>
+                  <td><code>payments</code></td>
+                  <td>1</td>
+                  <td>Custom UI submit</td>
+                  <td>Custom UI submit</td>
+                  <td><span class="tag bad">device acceptance due</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="callout danger">
+            <strong>Implementation percentage is misleading here.</strong>
+            Source wiring is close to complete, but release evidence is not. Six
+            queue items are complete, the core payment slice is still active,
+            issues 006 and 007 contain code but remain blocked, the
+            example/device matrix is not complete, and every item in the
+            cumulative iOS verification checklist is unchecked.
+          </div>
+        </section>
+
+        <section id="architecture">
+          <span class="section-number">03 / Architecture</span>
+          <h2>Modern foundations, incomplete guarantees</h2>
+          <p class="lead">
+            The architecture is pointed in the right direction. The defects come
+            from guarantees that stop at module boundaries instead of holding
+            across the whole payment system.
+          </p>
+
+          <h3>What is well designed</h3>
+          <ul class="good-list">
+            <li>
+              The stable entry point
+              <code>createRazorpayCustomUI({ keyId })</code>
+              exposes cohesive nouns instead of a flat set of native functions.
+            </li>
+            <li>
+              Codegen stays transport-only through
+              <code>invoke(operation, payloadJson)</code>; operation names are
+              namespaced and versioned.
+            </li>
+            <li>
+              Android and iOS use explicit platform decoders. The TypeScript
+              layer does not guess which native payload shape arrived.
+            </li>
+            <li>
+              Native SDK versions are exact, the Android pin is the current
+              Maven release, and the npm package has no runtime JavaScript
+              dependency.
+            </li>
+            <li>
+              Interactive SDK ownership, settlement-once primitives, main-thread
+              dispatch, host teardown, and redacted errors are modeled
+              explicitly.
+            </li>
+            <li>
+              The native entry modules are thin and source is grouped by
+              capability. No production file exceeds 1,000 lines.
+            </li>
+            <li>
+              Unsupported platform functions reject explicitly. The wrapper does
+              not emulate them and does not fall back to hosted Checkout.
+            </li>
+          </ul>
+
+          <h3>Where the model breaks</h3>
+          <p>
+            The package has a central interactive coordinator, but Android
+            plugin payments bypass it. It has exact-once settlement objects, but
+            iOS UPI Turbo callbacks do not identify the operation they belong
+            to. It has platform contract fixtures, but native XCTest and
+            TypeScript fixtures assert different OTP envelopes. It has
+            redaction, but seven copies of a narrow denylist make the security
+            boundary fail open.
+          </p>
+
+          <div class="callout">
+            <strong>Future-proof verdict:</strong> the public API and transport
+            seam are suitable for long-lived evolution. The current native
+            lifecycle, security filtering, verification matrix, and dependency
+            inventory are not yet future-proof. Keep the outer design; repair
+            and centralize the cross-cutting guarantees.
+          </div>
+        </section>
+
+        <section id="correctness">
+          <span class="section-number">04 / Correctness findings</span>
+          <h2>The implementation is not correct end to end</h2>
+          <div class="finding-list">
+            <article class="finding critical">
+              <div class="finding-id">C-01</div>
+              <div>
+                <h3>
+                  Android plugin payments bypass the global interactive lock
+                </h3>
+                <p>
+                  Regular payment and card OTP handlers share
+                  <code>InteractiveOperationCoordinator</code>. Amazon Pay and
+                  UPI Turbo are constructed without it and maintain only their
+                  own local pending state. A normal payment can therefore
+                  overlap with a plugin payment on the same bridge.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <code>RazorpayCustomUIModule.kt:42-84</code>,
+                  <code>WalletOperations.kt:29-43,86-105</code>, and
+                  <code>UpiTurboOperations.kt:44-56,181-215</code>. This
+                  violates the repository invariant that only one interactive
+                  payment may be active per React Native bridge.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> make every UI or payment-producing
+                  handler claim the same bridge-scoped coordinator. Add
+                  cross-capability tests such as normal payment vs Amazon Pay,
+                  normal payment vs UPI Turbo, and OTP flow vs plugin payment.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding critical">
+              <div class="finding-id">C-02</div>
+              <div>
+                <h3>An old iOS UPI Turbo callback can settle a newer call</h3>
+                <p>
+                  iOS stores one mutable <code>pendingSettlement</code>.
+                  Completions call <code>finishPendingWithData</code> without
+                  proving which invocation they belong to. After call A times
+                  out, call B can claim the slot; a late callback from A then
+                  resolves or rejects B. A late initialize callback can also set
+                  <code>initialized = YES</code> before ownership is checked.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <code>RZPUPITurboOperations.m:261-287,342-345,461-509</code>.
+                  The timeout clears the shared slot; callbacks read whichever
+                  settlement is current.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> create an operation object or
+                  monotonically increasing token for every claim. Capture it in
+                  timeout and SDK callbacks, and settle only when identity still
+                  matches. Add a deterministic timeout, new call, late old
+                  callback regression.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding high">
+              <div class="finding-id">H-01</div>
+              <div>
+                <h3>
+                  iOS native OTP responses do not match the TypeScript decoder
+                </h3>
+                <p>
+                  Native cancel resolves <code>{"cancelled":true}</code>, while
+                  the iOS decoder requires <code>success</code>. Redirect waits
+                  for the payment callback and resolves a payment envelope with
+                  <code>paymentId</code> and <code>data</code>, while its
+                  decoder also requires <code>success</code>. Both public calls
+                  fail with <code>E_SDK</code> on valid native output.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <code>RZPCardOTPOperations.m:343-407</code>,
+                  <code>src/contract/ios.ts:142-155</code>. Native XCTest
+                  asserts <code>cancelled</code>; TypeScript tests use a
+                  synthetic <code>success</code> fixture.
+                </p>
+                <pre class="probe">
+decodeCardOtpCancel('{"cancelled":true}')
+  -&gt; E_SDK: invalid card OTP cancel response
+
+decodeCardOtpRedirect('{"paymentId":"pay_fixture","data":{}}')
+  -&gt; E_SDK: invalid card OTP redirect response</pre>
+                <p class="fix">
+                  <strong>Fix:</strong> define canonical OTP terminal envelopes,
+                  preserve payment success data where terminal, and run the
+                  exact native fixtures through the public decoders.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding high">
+              <div class="finding-id">H-02</div>
+              <div>
+                <h3>Two public error codes are silently rewritten to E_SDK</h3>
+                <p>
+                  <code>RazorpayCustomUIErrorCode</code> declares
+                  <code>E_INVALID_STATE</code> and <code>E_OTP_FAILED</code>,
+                  and native code emits both. The runtime allowlist omits them,
+                  so the public client changes each to <code>E_SDK</code>.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <code>src/types/errors.ts:3-12</code> versus
+                  <code>src/contract/index.ts:82-103</code>. A direct probe maps
+                  both documented inputs to <code>E_SDK</code>.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> derive the runtime set from one
+                  canonical error-code definition or assert exhaustiveness in a
+                  contract test that sends every native error through the
+                  client.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding high">
+              <div class="finding-id">H-03</div>
+              <div>
+                <h3>
+                  Native OTP completion cannot be verified through the public
+                  API
+                </h3>
+                <p>
+                  The public OTP submit result is only
+                  <code>{ success: boolean }</code>. On iOS, the native payment
+                  callback supplies a payment ID and data, but the decoder
+                  discards them. On Android,
+                  <code>onOtpSubmitError(false)</code> becomes success and the
+                  flow is closed without a payment ID, order ID, or signature. A
+                  merchant cannot apply the package's own server-side
+                  verification guidance to this terminal path.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong> <code>src/types/otp.ts:9-15</code>,
+                  <code>src/contract/ios.ts:118-131</code>,
+                  <code>CardOtpOperations.kt:181-207</code>, and
+                  <code>RazorpaySdk.kt:320-331</code>.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> establish the actual terminal callback
+                  semantics on physical devices. If terminal success is
+                  confirmed, return a verifiable
+                  <code>PaymentSuccess</code> through a new operation version or
+                  a compatible result union.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding high">
+              <div class="finding-id">H-04</div>
+              <div>
+                <h3>
+                  The iOS singleton registry retains destroyed plugin adapters
+                </h3>
+                <p>
+                  A bridge snapshots adapters from a process-wide singleton.
+                  Bridge invalidation destroys the UPI Turbo and wallet
+                  adapters, but it does not unregister them or invalidate the
+                  registry. A new bridge can receive the same destroyed adapter.
+                  Registered external payment entities also survive bridge
+                  teardown.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <code>RZPNativePluginRegistry.m:12-20,61-137</code> and
+                  <code>RazorpayCustomUI.mm:98,209-224</code>.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> make ownership explicit. Either the app
+                  owns process-wide adapters and module invalidation must not
+                  destroy them, or the bridge owns them and must unregister and
+                  destroy them atomically. Test bridge A teardown followed by
+                  bridge B use.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding high">
+              <div class="finding-id">H-05</div>
+              <div>
+                <h3>
+                  Release confidence is inflated by disconnected test layers
+                </h3>
+                <p>
+                  TypeScript coverage is high and native unit tests are
+                  extensive, yet no test feeds actual native envelopes into the
+                  public platform decoders. The OTP mismatch passed both suites
+                  for that reason. CI builds Android and iOS examples but does
+                  not run the Android native unit tests or the iOS
+                  FoundationTests. The current iOS source was not compiled in
+                  this Linux audit.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <code>.github/workflows/ci.yml:51-158</code>; all entries in
+                  <code
+                    >.agents/reference/07-ios-verification-checklist.md</code
+                  >
+                  remain unchecked. Real Android payment acceptance is still
+                  pending in issue 005.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> run native unit tests in CI, add
+                  cross-layer fixture tests, run the iOS XCTest script on macOS,
+                  and require the physical-device matrix before release.
+                </p>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section id="security">
+          <span class="section-number">05 / Security findings</span>
+          <h2>Good intent, fail-open boundary</h2>
+          <p class="lead">
+            The package avoids obvious hazards, but its strongest security
+            claims are not enforced. For a payment boundary, documentation is
+            not a substitute for rejection and allowlisting.
+          </p>
+
+          <div class="finding-list">
+            <article class="finding high">
+              <div class="finding-id">H-06</div>
+              <div>
+                <h3>Redaction relies on duplicated, narrow denylists</h3>
+                <p>
+                  TypeScript, Android, and iOS recursively retain every key
+                  except a short canonical denylist. Sensitive aliases or future
+                  SDK fields therefore pass through. The implementation is
+                  copied across payment, OTP, wallet, and plugin paths, which
+                  invites drift.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <code>src/contract/payments.ts:4-77</code>,
+                  <code>PaymentEnvelope.kt:32-69</code>, and
+                  <code>RZPPaymentEnvelope.m:3-55</code>, plus separate
+                  redactors in Android payment operations and iOS payment, OTP,
+                  and wallet code. A direct probe retained all four fixture
+                  fields below.
+                </p>
+                <pre class="probe">
+input:  customer_contact, upi_vpa, session_token, cardholder_name
+output: customer_contact, upi_vpa, session_token, cardholder_name</pre>
+                <p class="fix">
+                  <strong>Fix:</strong> use a small, typed allowlist for public
+                  success and error metadata. If passthrough data is required,
+                  isolate it behind an explicit unsafe contract and test a broad
+                  corpus of sensitive aliases on all platforms.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding high">
+              <div class="finding-id">H-07</div>
+              <div>
+                <h3>
+                  The package accepts and transports Key Secret-shaped input
+                </h3>
+                <p>
+                  The repository says it must never accept a Razorpay Key
+                  Secret. Public <code>nativeOptions</code> and several
+                  arbitrary JSON option types permit keys such as
+                  <code>key_secret</code> or <code>keySecret</code>, and
+                  serializers forward them to native. The package does not store
+                  or log the value, but the invariant is still false and an
+                  accidental mobile secret is not stopped.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <code>src/contract/payments.ts:30-63</code> and
+                  <code>src/client/shared.ts:118-124</code>. A fixture probe
+                  produced a serialized payload containing
+                  <code>key_secret</code>.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> recursively reject secret-shaped keys at
+                  the TypeScript boundary and again at native dispatch. Cover
+                  snake, camel, punctuation, and case variants. Never include
+                  the rejected value in an error.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <h3>Security controls that are present</h3>
+          <ul class="good-list">
+            <li>
+              No Key Secret or payment credential was found in tracked source.
+            </li>
+            <li>
+              No production logging of PAN, CVV, OTP, VPA, contact data, or raw
+              payloads was found.
+            </li>
+            <li>
+              Payment success documentation tells consumers to verify on a
+              trusted server.
+            </li>
+            <li>
+              Cancellation and SDK failures use structured errors instead of raw
+              exception output.
+            </li>
+            <li>
+              Native dependencies are exact and the package does not silently
+              use hosted Checkout.
+            </li>
+          </ul>
+
+          <h3>Security posture</h3>
+          <p>
+            There is no evidence that the package is intentionally unsafe. There
+            is clear evidence that its privacy boundary can leak unrecognized
+            sensitive fields and that its API permits prohibited secret-shaped
+            data. Combined with missing real-device and iOS evidence, that is
+            not an acceptable production posture for payment code.
+          </p>
+        </section>
+
+        <section id="future">
+          <span class="section-number"
+            >06 / Future readiness and maintainability</span
+          >
+          <h2>The outer shell can last. The internals need consolidation.</h2>
+
+          <div class="finding-list">
+            <article class="finding medium">
+              <div class="finding-id">M-01</div>
+              <div>
+                <h3>The iOS SDK inventory and packaging premise are stale</h3>
+                <p>
+                  The package pins Custom UI 2.1.5 and Core 1.0.7. Its podspec
+                  and README say 2.2.0 is SPM-only and cannot be declared
+                  transitively. CocoaPods now publishes Custom UI 2.2.1 with a
+                  dependency on Core 1.0.9. The exact pin is reproducible, but
+                  the decision record is no longer based on the current
+                  distribution.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <code>RazorpayCustomUI.podspec:30-34</code> and
+                  <code>README.md:23-30</code>. Current official registry data:
+                  <a
+                    href="https://trunk.cocoapods.org/api/v1/pods/razorpay-customui-pod/specs/latest"
+                    target="_blank"
+                    rel="noreferrer"
+                    >Custom UI 2.2.1</a
+                  >
+                  and
+                  <a
+                    href="https://trunk.cocoapods.org/api/v1/pods/razorpay-core-pod/specs/latest"
+                    target="_blank"
+                    rel="noreferrer"
+                    >Core 1.0.9</a
+                  >.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> inventory 2.2.1 public interfaces and
+                  release notes, decide whether to upgrade, then compile and
+                  exercise the full iOS matrix. Keep an exact resolved version
+                  after the review.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding medium">
+              <div class="finding-id">M-02</div>
+              <div>
+                <h3>Payment request validation accepts invalid states</h3>
+                <p>
+                  Amount is converted with <code>String()</code> and checked
+                  only for non-empty text. <code>NaN</code>, infinity, zero, and
+                  negative amounts pass. Currency is only non-empty.
+                  Method-specific requirements and mutually exclusive fields are
+                  not enforced. Runtime type violations can also escape as
+                  ordinary TypeErrors.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <code>src/contract/payments.ts:30-63</code> and
+                  <code>src/contract/index.ts:61-67</code>. A direct probe
+                  serialized <code>amount: NaN</code> as <code>"NaN"</code>.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> validate finite positive integer
+                  subunits, currency format, and a discriminated request shape
+                  for each payment method before any native invocation.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding medium">
+              <div class="finding-id">M-03</div>
+              <div>
+                <h3>Native build caching ignores most TypeScript source</h3>
+                <p>
+                  Turborepo inputs include only <code>src/*.ts</code> and
+                  <code>src/*.tsx</code>. They exclude nested source under
+                  <code>src/client</code>, <code>src/contract</code>, and
+                  <code>src/types</code>. A change to core package behavior can
+                  therefore leave Android or iOS build jobs on a false cache
+                  hit.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong> <code>turbo.json:6-40</code> and
+                  the cache-hit short circuit in
+                  <code>.github/workflows/ci.yml</code>.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> use recursive source inputs such as
+                  <code>src/**</code> with explicit output exclusions, then add
+                  a CI test that changes a nested contract file and observes a
+                  cache miss.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding medium">
+              <div class="finding-id">M-04</div>
+              <div>
+                <h3>
+                  The compatibility claim is broader than the tested matrix
+                </h3>
+                <p>
+                  The peer range claims React Native 0.79 and newer, with no
+                  upper bound. Development and CI use 0.86 only. The Android
+                  build also reports deprecated Gradle behavior that will be
+                  incompatible with Gradle 10.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong> <code>package.json:69-95</code>;
+                  the audited Android build passed but emitted Gradle 10
+                  deprecation warnings from the dependency and project
+                  toolchain.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> test the minimum supported RN line and
+                  the current line on both platforms, define the New
+                  Architecture requirement precisely, and remove or document
+                  Gradle 10 blockers.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding medium">
+              <div class="finding-id">M-05</div>
+              <div>
+                <h3>The development graph has three known advisories</h3>
+                <p>
+                  <code>bun audit</code> reports two high-severity
+                  denial-of-service advisories in <code>image-size</code> and
+                  one moderate XML builder injection advisory in
+                  <code>fast-xml-parser</code>. They arrive through the React
+                  Native, Metro, and CLI development graph, not through package
+                  runtime JavaScript.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong>
+                  <a
+                    href="https://github.com/advisories/GHSA-w3rx-r6r6-pgpr"
+                    target="_blank"
+                    rel="noreferrer"
+                    >GHSA-w3rx-r6r6-pgpr</a
+                  >,
+                  <a
+                    href="https://github.com/advisories/GHSA-5p2g-fcmc-qvqq"
+                    target="_blank"
+                    rel="noreferrer"
+                    >GHSA-5p2g-fcmc-qvqq</a
+                  >, and
+                  <a
+                    href="https://github.com/advisories/GHSA-gh4j-gqv2-49f6"
+                    target="_blank"
+                    rel="noreferrer"
+                    >GHSA-gh4j-gqv2-49f6</a
+                  >.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> update or override the vulnerable
+                  transitives, verify the RN toolchain, and add an explicit
+                  audit policy for release rather than treating all dev
+                  advisories as runtime defects.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding medium">
+              <div class="finding-id">M-06</div>
+              <div>
+                <h3>
+                  Host-adapter capabilities are exposed before they are usable
+                </h3>
+                <p>
+                  Amazon Pay, external payments, and UPI Turbo expose polished
+                  public methods, but require host-written Kotlin or Objective-C
+                  adapters. The README gives no registration code,
+                  initialization timing, ownership rules, dependency pins, or
+                  complete example. No real plugin, account, or device
+                  acceptance is recorded.
+                </p>
+                <p class="evidence">
+                  <strong>Evidence:</strong> <code>README.md:172-192</code>,
+                  issue 007 remains blocked, and the example has no plugin flow.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> label these as adapter interfaces until
+                  a pinned integration package, registration guide, lifecycle
+                  model, example, and account/device matrix exist.
+                </p>
+              </div>
+            </article>
+
+            <article class="finding medium">
+              <div class="finding-id">M-07</div>
+              <div>
+                <h3>Duplicated cross-cutting code has already drifted</h3>
+                <p>
+                  Redaction is repeated across seven code paths. Timeout and
+                  pending operation machinery is repeated across native
+                  capabilities. The 32 operation names are duplicated across
+                  TypeScript, Kotlin, and Objective-C. This is not theoretical
+                  duplication: redaction and OTP contracts already disagree
+                  across layers.
+                </p>
+                <p class="fix">
+                  <strong>Fix:</strong> introduce one earned deep module per
+                  platform for operation identity, timeout, settlement, and
+                  teardown; one canonical security boundary; and a generated or
+                  asserted operation manifest. Keep capability mapping local.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <h3>Documentation drift</h3>
+          <ul class="plain-list">
+            <li>
+              The README calls already-exposed namespaces "future" capabilities.
+            </li>
+            <li>
+              It links to the nonexistent
+              <code>.agents/issues/003-ios-sdk-adapter.md</code>.
+            </li>
+            <li>
+              It does not document all 32 public methods or native adapter APIs.
+            </li>
+            <li>
+              There is no <code>SECURITY.md</code> or coordinated disclosure
+              path.
+            </li>
+          </ul>
+        </section>
+
+        <section id="verification">
+          <span class="section-number">07 / Verification record</span>
+          <h2>What passed, what failed, what was not run</h2>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Check</th>
+                  <th>Result</th>
+                  <th>Evidence</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>bun install --frozen-lockfile</code></td>
+                  <td><span class="tag good">pass</span></td>
+                  <td>No dependency changes.</td>
+                </tr>
+                <tr>
+                  <td><code>bun run verify</code></td>
+                  <td><span class="tag good">pass</span></td>
+                  <td>Lint, TypeScript, Vitest, and Bob build passed.</td>
+                </tr>
+                <tr>
+                  <td>TypeScript tests</td>
+                  <td><span class="tag good">pass</span></td>
+                  <td>
+                    52 tests; 94.62% statements, 87.54% branches, 96.83% lines.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Android native tests</td>
+                  <td><span class="tag good">pass</span></td>
+                  <td>
+                    70 test cases in both debug and release variants; no
+                    failures.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Android build</td>
+                  <td><span class="tag good">pass</span></td>
+                  <td>Library release AAR and example debug APK assembled.</td>
+                </tr>
+                <tr>
+                  <td>Package dry-run</td>
+                  <td><span class="tag good">pass</span></td>
+                  <td>
+                    218 files, 0.46 MB; production native files included, tests
+                    excluded.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Diff hygiene</td>
+                  <td><span class="tag good">pass</span></td>
+                  <td>
+                    <code>git diff --check</code> reported no whitespace errors.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Dependency audit</td>
+                  <td><span class="tag bad">fail</span></td>
+                  <td>
+                    Two high and one moderate advisory in the dev/example graph.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Targeted contract probes</td>
+                  <td><span class="tag bad">fail</span></td>
+                  <td>
+                    OTP envelopes, error mapping, redaction aliases, secret
+                    ingress, and NaN reproduced.
+                  </td>
+                </tr>
+                <tr>
+                  <td>iOS compile and XCTest</td>
+                  <td><span class="tag warn">not run</span></td>
+                  <td>
+                    Linux host has no Xcode or CocoaPods execution environment.
+                  </td>
+                </tr>
+                <tr>
+                  <td>Real payment/device matrix</td>
+                  <td><span class="tag warn">not complete</span></td>
+                  <td>
+                    Android core payment acceptance pending; all iOS checklist
+                    items pending.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h3>Native interface verification</h3>
+          <p>
+            The Android AARs pinned by Gradle were inspected with
+            <code>javap</code>; the public classes and methods used by the
+            wrapper exist. The exact iOS 2.1.5 tag and public headers were
+            inspected; the selectors used by the wrapper exist. This validates
+            interface names, not runtime semantics.
+          </p>
+          <p>
+            Android pins Custom UI 3.10.15 and Core 1.0.18. The Custom UI pin is
+            the current release in
+            <a
+              href="https://repo.maven.apache.org/maven2/com/razorpay/customui-core/maven-metadata.xml"
+              target="_blank"
+              rel="noreferrer"
+              >Maven Central metadata</a
+            >
+            as of the audit. iOS pins remain behind the current CocoaPods
+            registry.
+          </p>
+
+          <div class="method-note">
+            The working tree was not clean: 32 tracked paths were modified and
+            52 paths were untracked when the audit began. This report assesses
+            that live workspace snapshot, not only commit
+            <code>7bda18e94a11</code>. No existing source, issue status, or user
+            change was modified by the audit.
+          </div>
+        </section>
+
+        <section id="remediation">
+          <span class="section-number">08 / Ordered remediation</span>
+          <h2>Smallest path to a credible release</h2>
+          <ol class="remediation">
+            <li>
+              <div>
+                <h3>Freeze release and write regression tests first</h3>
+                <p>
+                  Reproduce C-01, C-02, H-01, and H-02 in automated tests before
+                  changing behavior. The stale-callback test must interleave an
+                  old timeout, a new claim, and the old completion.
+                </p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <h3>Restore one interactive owner on both platforms</h3>
+                <p>
+                  Route Android Amazon Pay and UPI Turbo payment through the
+                  same bridge-scoped coordinator. Define iOS plugin ownership
+                  across registry, bridge, and adapter lifetimes, then test
+                  reloads.
+                </p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <h3>Repair OTP as one end-to-end vertical slice</h3>
+                <p>
+                  Align native envelopes, public decoders, error codes, and
+                  terminal payment data. Verify Android and iOS OTP semantics on
+                  real devices before finalizing the public result contract.
+                </p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <h3>Replace the fail-open security boundary</h3>
+                <p>
+                  Return allowlisted success and error metadata, reject
+                  secret-shaped keys recursively, remove duplicated redactors,
+                  and add security corpus tests on TypeScript, Android, and iOS.
+                </p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <h3>Make CI exercise what ships</h3>
+                <p>
+                  Run Android native unit tests, iOS FoundationTests,
+                  cross-layer fixture tests, package dry-run, and dependency
+                  audit. Fix recursive Turborepo inputs before trusting cached
+                  native builds.
+                </p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <h3>Re-inventory iOS and compatibility</h3>
+                <p>
+                  Review CocoaPods Custom UI 2.2.1 and Core 1.0.9, refresh the
+                  API inventory, and test the claimed minimum and current React
+                  Native versions on Android and iOS.
+                </p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <h3>Finish the consumer and device story</h3>
+                <p>
+                  Expand the example to payment methods, cancellation, card OTP,
+                  bridge reload, errors, and plugin registration. Complete the
+                  Android and iOS device/account matrix and retain evidence.
+                </p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <h3>Only then complete release hardening</h3>
+                <p>
+                  Update README/API documentation, add <code>SECURITY.md</code>,
+                  document native dependency licenses, close issues in
+                  dependency order, and publish only after issue 009 acceptance
+                  passes.
+                </p>
+              </div>
+            </li>
+          </ol>
+
+          <div class="callout danger">
+            <strong>Release gate:</strong> all critical and high findings
+            closed; exact native fixtures decoded through the public client;
+            Android and iOS native tests in CI; no unresolved high dependency
+            advisory; real payment, OTP, cancellation, teardown, and plugin
+            flows passed on the documented device matrix.
+          </div>
+        </section>
+
+        <section id="method">
+          <span class="section-number">09 / Method and limits</span>
+          <h2>How this audit was performed</h2>
+          <ul class="plain-list">
+            <li>
+              Read repository instructions, issue queue, references, API
+              inventory, and iOS deferred checklist.
+            </li>
+            <li>
+              Enumerated the public types and traced every namespace through the
+              TypeScript client and platform contracts.
+            </li>
+            <li>
+              Traced all 32 operation names into Android and iOS dispatch
+              handlers and lifecycle owners.
+            </li>
+            <li>
+              Inspected exact pinned Android bytecode interfaces and exact
+              pinned iOS public headers.
+            </li>
+            <li>
+              Reviewed security boundaries, error propagation, payment result
+              handling, redaction, teardown, and concurrency.
+            </li>
+            <li>
+              Ran lint, typecheck, JS tests with coverage, build, Android native
+              tests, Android builds, packaging, diff checks, and dependency
+              audit.
+            </li>
+            <li>
+              Ran focused executable probes against native-shaped envelopes and
+              adversarial request fields.
+            </li>
+            <li>
+              Compared native version claims with official Maven Central and
+              CocoaPods registry metadata on 26 August 2026.
+            </li>
+          </ul>
+
+          <h3>Limits</h3>
+          <p>
+            This was a source and Linux/Android execution audit. It did not
+            compile Objective-C, run Xcode/XCTest, install the package in an
+            independent consumer, execute private Razorpay plugins, or perform
+            live merchant transactions. Those limits are reported as missing
+            evidence, never as passed checks. The findings based on direct
+            source tracing and executable TypeScript probes do not depend on iOS
+            runtime access.
+          </p>
+        </section>
+      </main>
+    </div>
+
+    <footer>
+      <p>
+        Audit prepared from the live workspace snapshot on 26 August 2026. The
+        report is advisory engineering evidence, not a PCI certification,
+        penetration test, legal opinion, or substitute for Razorpay and merchant
+        production acceptance.
+      </p>
+    </footer>
+  </body>
+</html>

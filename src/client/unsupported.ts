@@ -5,7 +5,7 @@ import type { RazorpayCustomUIClient, RazorpayCustomUIConfig } from '../types';
 export function createRazorpayCustomUI(
   config: RazorpayCustomUIConfig
 ): RazorpayCustomUIClient {
-  assertNonEmpty(config.keyId, 'keyId');
+  assertNonEmpty(config?.keyId, 'keyId');
 
   const unavailable = async (): Promise<never> => {
     throw new RazorpayCustomUIError(
@@ -17,8 +17,49 @@ export function createRazorpayCustomUI(
   return {
     sdk: { getVersions: unavailable },
     paymentMethods: { get: unavailable },
-    upi: { getApps: unavailable },
-    cards: { validate: unavailable },
+    upi: {
+      getApps: unavailable,
+      validateVpa: unavailable,
+      isUserRegisteredOnGPay: unavailable,
+    },
+    recommendations: { get: unavailable },
+    subscriptions: { getAmount: unavailable },
+    assets: {
+      getBankLogo: unavailable,
+      getWalletLogo: unavailable,
+      getWalletSquareLogo: unavailable,
+    },
+    wallets: {
+      isCredInstalled: unavailable,
+      payWithCred: unavailable,
+      payWithAmazonPay: unavailable,
+    },
+    externalPayments: {
+      submit: unavailable,
+    },
+    upiTurbo: {
+      initialize: unavailable,
+      updateSession: unavailable,
+      accounts: { perform: unavailable },
+      balance: { get: unavailable },
+      pin: { perform: unavailable },
+      tpv: { perform: unavailable },
+      mandates: { perform: unavailable },
+      payments: { submit: unavailable },
+      clear: unavailable,
+      destroy: unavailable,
+    },
+    cards: {
+      validate: unavailable,
+      otp: {
+        getEligibility: unavailable,
+        getData: unavailable,
+        submit: unavailable,
+        resend: unavailable,
+        redirect: unavailable,
+        cancel: unavailable,
+      },
+    },
     payments: { submit: unavailable },
   };
 }

@@ -1,0 +1,8 @@
+{
+  "paymentId": "pay_redirect_fixture",
+  "orderId": "order_redirect_fixture",
+  "signature": "signature_redirect_fixture",
+  "data": {
+    "method": "card"
+  }
+}

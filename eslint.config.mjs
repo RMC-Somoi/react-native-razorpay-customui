@@ -23,6 +23,12 @@ export default [
     },
   },
   {
-    ignores: ['node_modules/', 'lib/', 'coverage/'],
+    ignores: [
+      'node_modules/',
+      'lib/',
+      'coverage/',
+      'android/build/',
+      'example/android/build/',
+    ],
   },
 ];

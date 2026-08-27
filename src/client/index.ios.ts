@@ -1,9 +1,48 @@
-import { decodePaymentSuccess } from '../contract/ios';
+import {
+  decodeCardOtpCancel,
+  decodeCardOtpData,
+  decodeCardOtpEligibility,
+  decodeCardOtpRedirect,
+  decodeCardOtpResend,
+  decodeCardOtpSubmit,
+  decodeCardValidation,
+  decodeLogoUrl,
+  decodePaymentMethods,
+  decodePaymentSuccess,
+  decodeRecommendations,
+  decodeSdkVersions,
+  decodeSubscriptionAmount,
+  decodeUpiApps,
+  decodeUpiTurboData,
+  decodeUpiTurboSuccess,
+  decodeUpiVpaValidation,
+} from '../contract/ios';
 import type { RazorpayCustomUIClient, RazorpayCustomUIConfig } from '../types';
 import { createNativeClient } from './shared';
 
 export function createRazorpayCustomUI(
   config: RazorpayCustomUIConfig
 ): RazorpayCustomUIClient {
-  return createNativeClient(config, { decodePaymentSuccess });
+  return createNativeClient(config, {
+    decodeCardOtpCancel,
+    decodeCardOtpData,
+    decodeCardOtpEligibility,
+    decodeCardOtpRedirect,
+    decodeCardOtpResend,
+    decodeCardOtpSubmit,
+    decodeCardValidation,
+    decodeCredPaymentSuccess: decodePaymentSuccess,
+    decodeExternalPaymentSuccess: decodePaymentSuccess,
+    decodeLogoUrl,
+    decodePaymentMethods,
+    decodePaymentSuccess,
+    decodeRecommendations,
+    decodeSdkVersions,
+    decodeSubscriptionAmount,
+    decodeUpiApps,
+    decodeUpiTurboData,
+    decodeUpiTurboSuccess,
+    decodeUpiVpaValidation,
+    supportsSubscriptionOptions: true,
+  });
 }

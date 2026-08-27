@@ -1,0 +1,23 @@
+import type { UpiGPayRegistration, UpiVpaValidation } from '../types';
+import { invalidResponse, requireJsonObject } from './response';
+
+export function decodeUpiVpaValidationObject(value: unknown): UpiVpaValidation {
+  const response = requireJsonObject(value, 'UPI VPA validation');
+  if (typeof response.isValid !== 'boolean') {
+    throw invalidResponse('UPI VPA validation');
+  }
+  return {
+    data: requireJsonObject(response.data, 'UPI VPA validation'),
+    isValid: response.isValid,
+  };
+}
+
+export function decodeUpiGPayRegistrationObject(
+  value: unknown
+): UpiGPayRegistration {
+  const response = requireJsonObject(value, 'GPay registration');
+  if (typeof response.isRegistered !== 'boolean') {
+    throw invalidResponse('GPay registration');
+  }
+  return { isRegistered: response.isRegistered };
+}

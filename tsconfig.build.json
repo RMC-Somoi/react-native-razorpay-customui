@@ -1,4 +1,10 @@
 {
   "extends": "./tsconfig",
-  "exclude": ["example", "lib", "vitest.config.mts"]
+  "exclude": [
+    "example",
+    "lib",
+    "src/**/__tests__/**",
+    "tests",
+    "vitest.config.mts"
+  ]
 }

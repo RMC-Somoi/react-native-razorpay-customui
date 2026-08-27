@@ -69,7 +69,8 @@
   Gradle project to override it.
 - Limit public React Native compatibility to the executable 0.86 line,
   `>=0.86.0 <0.87.0`, and pin development and the example to `0.86.0`.
-  Support React 19 and Node 18 or newer.
+  Match React `^19.2.3`, `@types/react` `^19.1.1`, and Node
+  `^20.19.4 || ^22.13.0 || ^24.3.0 || >= 25.0.0` to React Native 0.86.
 - Set the CocoaPods deployment target and documented device matrix to iOS 15.1.
 - Add public API compile fixtures, a 32-operation native coverage manifest,
   package-content checks, dependency audit policy, Android release tests, and

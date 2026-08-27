@@ -23,6 +23,8 @@ maintained by Sadbytes.
 ## Supported baseline
 
 - React Native 0.86.x with the New Architecture enabled.
+- React `^19.2.3`.
+- Node `^20.19.4 || ^22.13.0 || ^24.3.0 || >= 25.0.0`.
 - Android API 24 or newer.
 - iOS 15.1 or newer.
 - Android Razorpay Custom UI SDK `3.10.15`.

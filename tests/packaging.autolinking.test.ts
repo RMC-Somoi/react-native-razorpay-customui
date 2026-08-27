@@ -23,6 +23,7 @@ const packageJsonPath = path.join(packageRoot, 'package.json');
 const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {
   description: string;
   devDependencies?: Record<string, string>;
+  engines?: Record<string, string>;
   files?: string[];
   name: string;
   peerDependencies?: Record<string, string>;
@@ -35,6 +36,15 @@ const examplePackageJson = JSON.parse(
   readFileSync(path.join(packageRoot, 'example', 'package.json'), 'utf8')
 ) as {
   dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  engines?: Record<string, string>;
+};
+const reactNativePackageJson = JSON.parse(
+  readFileSync(require.resolve('react-native/package.json'), 'utf8')
+) as {
+  engines?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  version: string;
 };
 let packedFilesCache: string[] | undefined;
 
@@ -87,12 +97,40 @@ describe('published package autolinking', () => {
     );
   });
 
-  test('declares only the executable React Native 0.86 line', () => {
-    expect(packageJson.devDependencies?.['react-native']).toBe('0.86.0');
-    expect(packageJson.peerDependencies?.['react-native']).toBe(
-      '>=0.86.0 <0.87.0'
+  test('matches the installed React Native compatibility requirements', () => {
+    const versionParts = reactNativePackageJson.version.split('.');
+    const major = Number(versionParts.at(0));
+    const minor = Number(versionParts.at(1));
+    const nextMinor = `${major}.${minor + 1}.0`;
+
+    expect(packageJson.devDependencies?.['react-native']).toBe(
+      reactNativePackageJson.version
     );
-    expect(examplePackageJson.dependencies?.['react-native']).toBe('0.86.0');
+    expect(packageJson.peerDependencies?.['react-native']).toBe(
+      `>=${reactNativePackageJson.version} <${nextMinor}`
+    );
+    expect(examplePackageJson.dependencies?.['react-native']).toBe(
+      reactNativePackageJson.version
+    );
+
+    const reactRange = reactNativePackageJson.peerDependencies?.react;
+    expect(packageJson.peerDependencies?.react).toBe(reactRange);
+    expect(packageJson.devDependencies?.react).toBe(reactRange);
+    expect(examplePackageJson.dependencies?.react).toBe(reactRange);
+
+    const reactTypesRange =
+      reactNativePackageJson.peerDependencies?.['@types/react'];
+    expect(packageJson.devDependencies?.['@types/react']).toBe(reactTypesRange);
+    expect(examplePackageJson.devDependencies?.['@types/react']).toBe(
+      reactTypesRange
+    );
+
+    expect(packageJson.engines?.node).toBe(
+      reactNativePackageJson.engines?.node
+    );
+    expect(examplePackageJson.engines?.node).toBe(
+      reactNativePackageJson.engines?.node
+    );
   });
 
   test('uses one Android Custom UI SDK version for dependency and reporting', () => {

@@ -79,8 +79,8 @@
     "@eslint/compat": "^2.1.0",
     "@eslint/eslintrc": "^3.3.5",
     "@eslint/js": "8.57.1",
-    "@react-native/babel-preset": ">=0.79.0",
-    "@react-native/eslint-config": ">=0.79.0",
+    "@react-native/babel-preset": "0.86.0",
+    "@react-native/eslint-config": "0.86.0",
     "@vitest/coverage-v8": "4.1.10",
     "@types/react": "^19.1.1",
     "del-cli": "^7.0.0",
@@ -96,11 +96,11 @@
     "vitest": "4.1.10"
   },
   "peerDependencies": {
-    "react": "^19.2.3",
-    "react-native": ">=0.86.0 <0.87.0"
+    "react": "^19.0.0",
+    "react-native": ">=0.79.0 <0.87.0"
   },
   "engines": {
-    "node": "^20.19.4 || ^22.13.0 || ^24.3.0 || >= 25.0.0"
+    "node": ">=18"
   },
   "workspaces": [
     "example"

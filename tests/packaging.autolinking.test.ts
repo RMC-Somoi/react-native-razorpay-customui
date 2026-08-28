@@ -10,14 +10,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+import loadConfig from '@react-native-community/cli-config';
 import { describe, expect, test } from 'vitest';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const require = createRequire(import.meta.url);
 const packageRoot = path.resolve(__dirname, '..');
 const packageJsonPath = path.join(packageRoot, 'package.json');
 const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf8')) as {
@@ -38,13 +37,6 @@ const examplePackageJson = JSON.parse(
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
   engines?: Record<string, string>;
-};
-const reactNativePackageJson = JSON.parse(
-  readFileSync(require.resolve('react-native/package.json'), 'utf8')
-) as {
-  engines?: Record<string, string>;
-  peerDependencies?: Record<string, string>;
-  version: string;
 };
 let packedFilesCache: string[] | undefined;
 
@@ -97,39 +89,39 @@ describe('published package autolinking', () => {
     );
   });
 
-  test('matches the installed React Native compatibility requirements', () => {
-    const versionParts = reactNativePackageJson.version.split('.');
-    const major = Number(versionParts.at(0));
-    const minor = Number(versionParts.at(1));
-    const nextMinor = `${major}.${minor + 1}.0`;
-
-    expect(packageJson.devDependencies?.['react-native']).toBe(
-      reactNativePackageJson.version
-    );
+  test('keeps public compatibility independent of development versions', () => {
     expect(packageJson.peerDependencies?.['react-native']).toBe(
-      `>=${reactNativePackageJson.version} <${nextMinor}`
+      '>=0.79.0 <0.87.0'
     );
-    expect(examplePackageJson.dependencies?.['react-native']).toBe(
-      reactNativePackageJson.version
+    expect(packageJson.peerDependencies?.react).toBe('^19.0.0');
+    expect(packageJson.engines?.node).toBe('>=18');
+
+    expect(packageJson.devDependencies?.['react-native']).toBe('0.86.0');
+    expect(packageJson.devDependencies?.['@react-native/babel-preset']).toBe(
+      '0.86.0'
     );
+    expect(packageJson.devDependencies?.['@react-native/eslint-config']).toBe(
+      '0.86.0'
+    );
+    expect(packageJson.devDependencies?.react).toBe('^19.2.3');
+    expect(packageJson.devDependencies?.['@types/react']).toBe('^19.1.1');
 
-    const reactRange = reactNativePackageJson.peerDependencies?.react;
-    expect(packageJson.peerDependencies?.react).toBe(reactRange);
-    expect(packageJson.devDependencies?.react).toBe(reactRange);
-    expect(examplePackageJson.dependencies?.react).toBe(reactRange);
-
-    const reactTypesRange =
-      reactNativePackageJson.peerDependencies?.['@types/react'];
-    expect(packageJson.devDependencies?.['@types/react']).toBe(reactTypesRange);
+    expect(examplePackageJson.dependencies?.['react-native']).toBe('0.86.0');
+    expect(
+      examplePackageJson.devDependencies?.['@react-native/babel-preset']
+    ).toBe('0.86.0');
+    expect(
+      examplePackageJson.devDependencies?.['@react-native/metro-config']
+    ).toBe('0.86.0');
+    expect(
+      examplePackageJson.devDependencies?.['@react-native/typescript-config']
+    ).toBe('0.86.0');
+    expect(examplePackageJson.dependencies?.react).toBe('^19.2.3');
     expect(examplePackageJson.devDependencies?.['@types/react']).toBe(
-      reactTypesRange
-    );
-
-    expect(packageJson.engines?.node).toBe(
-      reactNativePackageJson.engines?.node
+      '^19.1.1'
     );
     expect(examplePackageJson.engines?.node).toBe(
-      reactNativePackageJson.engines?.node
+      '^20.19.4 || ^22.13.0 || ^24.3.0 || >= 25.0.0'
     );
   });
 
@@ -250,30 +242,7 @@ describe('published package autolinking', () => {
         serializedAppPackageJson
       );
 
-      const loadConfig = require('@react-native-community/cli-config')
-        .default as
-        | ((options: { projectRoot: string }) => {
-            dependencies: Record<
-              string,
-              {
-                platforms: {
-                  android?: {
-                    packageImportPath?: string;
-                    packageInstance?: string;
-                  } | null;
-                  ios?: {
-                    podspecPath?: string;
-                  } | null;
-                };
-                root: string;
-              }
-            >;
-          })
-        | undefined;
-
-      expect(loadConfig).toBeDefined();
-
-      const dependency = loadConfig!({ projectRoot: appRoot }).dependencies[
+      const dependency = loadConfig({ projectRoot: appRoot }).dependencies[
         packageJson.name
       ];
 

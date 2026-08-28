@@ -106,6 +106,9 @@ jobs:
       - name: Verify Razorpay SDK resolution
         run: bun run test:android:sdk-resolution
 
+      - name: Build packed package in a React Native 0.79 Android app
+        run: bash scripts/test-react-native-079-android-consumer.sh
+
       - name: Test native Android module
         run: |
           ./example/android/gradlew -p example/android :sadbytes_react-native-razorpay-customui:test

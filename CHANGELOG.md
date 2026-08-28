@@ -69,10 +69,11 @@
   dependency resolution and runtime reporting. Enforce it as a strict Gradle
   requirement so host and transitive dependencies cannot select another
   version.
-- Limit public React Native compatibility to the executable 0.86 line,
-  `>=0.86.0 <0.87.0`, and pin development and the example to `0.86.0`.
-  Match React `^19.2.3`, `@types/react` `^19.1.1`, and Node
-  `^20.19.4 || ^22.13.0 || ^24.3.0 || >= 25.0.0` to React Native 0.86.
+- Support React Native `>=0.79.0 <0.87.0` while pinning development, the
+  example, and their React Native companion packages to `0.86.0`. Accept React
+  `^19.0.0` and Node 18 or newer for consumers. CI installs the packed package
+  in the official React Native 0.79.0 template and assembles its New
+  Architecture Android app; the pinned example verifies Android on 0.86.0.
 - Set the CocoaPods deployment target and documented device matrix to iOS 15.1.
 - Add public API compile fixtures, a 32-operation native coverage manifest,
   package-content checks, dependency audit policy, Android release tests, and
